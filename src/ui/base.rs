@@ -158,14 +158,15 @@ impl Toile<'_> {
     /// Zone sensible sans dessin : vrai au relâcher.
     pub fn touche(&mut self, id: &str, q: Rect, actif: bool) -> (bool, bool) {
         let r = self.zone(id, q, actif);
-        // `clicked` refuse un doigt qui a un peu glissé ; ici seul compte de relâcher dans le bouton
-        let dedans = r.contains_pointer() || r.hovered();
+        // la dernière position connue : un doigt levé n'en a plus
+        let dedans = self.ui.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos())).is_none_or(|p| r.rect.contains(p));
         let relache = self.ui.input(|i| i.pointer.any_released());
         let suivi = Id::unique((id, "enfonce"));
         let tenu = r.is_pointer_button_down_on();
         let etait = self.ui.data(|d| d.get_temp::<bool>(suivi)).unwrap_or(false);
         self.ui.data_mut(|d| d.insert_temp(suivi, tenu));
-        ((etait || r.clicked()) && relache && dedans && actif, tenu && dedans)
+        // un appui bref peut commencer et finir dans la même image ; un appui long ou qui glisse un peu compte aussi
+        (actif && (r.clicked() || (etait && relache && dedans)), tenu && dedans)
     }
     pub fn bouton(&mut self, id: &str, q: Rect, t: &str, s: Style, actif: bool) -> bool {
         let (oui, tenu) = self.touche(id, q, actif);

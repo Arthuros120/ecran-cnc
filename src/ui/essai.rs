@@ -58,6 +58,16 @@ mod plein {
                     continue;
                 };
                 let p = r.center();
+                if quoi == "eclair" {
+                    let mut f = souris(p, true);
+                    f.extend(souris(p, false));
+                    f.push(Event::PointerGone);
+                    FILE.lock().unwrap().extend(f);
+                    ctx.request_repaint();
+                    std::thread::sleep(Duration::from_millis(100));
+                    println!("ok {id}");
+                    continue;
+                }
                 FILE.lock().unwrap().extend(souris(p, true));
                 ctx.request_repaint();
                 std::thread::sleep(Duration::from_millis(ms));

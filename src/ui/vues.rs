@@ -395,12 +395,14 @@ impl App {
             // dès l'appui, pas au relâcher
             let id = nom.lines().last().unwrap();
             let cle = eframe::egui::Id::unique((id, "parti"));
-            let (_, tenu) = t.touche(id, q, true);
+            let (bref, tenu) = t.touche(id, q, true);
             let deja = t.ui.data(|d| d.get_temp::<bool>(cle)).unwrap_or(false);
-            t.ui.data_mut(|d| d.insert_temp(cle, tenu));
+            // un seul pas par appui, même si le doigt tremble au bord du bouton
+            let appuye = t.ui.input(|i| i.pointer.any_down());
+            t.ui.data_mut(|d| d.insert_temp(cle, tenu || (deja && appuye)));
             t.aplat(q, if tenu { BLEU_NUIT } else { s.fond }, 11);
             t.libelle(q, nom, None, if axe == 'Z' { style(BLEU, BLANC, 19.0) } else { s });
-            if tenu && !deja {
+            if !deja && (tenu || bref) {
                 self.l.jog(axe, sens * self.pas);
             }
         }
