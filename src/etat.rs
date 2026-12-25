@@ -350,9 +350,14 @@ impl Etat {
         let besoin = (-zmin).max(0.0);
         match self.reserve() {
             None => (format!("Il faut {} mm, à vérifier", court(besoin)), false),
-            Some(r) if besoin > r => (format!("Trop profond : il faut {} mm, il en reste {}", court(besoin), court(r)), true),
+            Some(r) if besoin > r => (format!("Il faut {} mm, l’axe Z peut descendre de {}", court(besoin), court(r)), true),
             Some(r) => (format!("Il faut {} mm, il en reste {} : c’est bon", court(besoin), court(r)), false),
         }
+    }
+    /// Course qui manque à l'axe Z pour ce fichier, en mm, arrondie au-dessus.
+    pub fn manque_z(&self) -> Option<f64> {
+        let d = -self.contenu.zmin? - self.reserve()?;
+        (d > 0.0 && self.fichier.is_some()).then(|| (d * 10.0 - 1e-6).ceil() / 10.0)
     }
     pub fn empechement(&self) -> Option<&'static str> {
         if self.fichier.is_none() {
@@ -360,7 +365,7 @@ impl Etat {
         } else if self.fait < 6 || !self.home {
             Some("Préparation à finir")
         } else if self.profondeur().1 {
-            Some("Fichier trop profond")
+            Some("Le Z n’ira pas assez bas")
         } else if !self.libre() {
             Some("La machine bouge")
         } else {
@@ -414,7 +419,8 @@ mod essais {
         e.evenement("file:load", &[json!("G90\nG0 Z5\nG1 Z-20"), json!(3), json!("b.nc")]);
         assert_eq!(e.fait, 3);
         e.fait = 6;
-        assert_eq!(e.empechement(), Some("Fichier trop profond"));
+        assert_eq!(e.empechement(), Some("Le Z n’ira pas assez bas"));
+        assert!(e.manque_z().is_some_and(|m| m > 0.0));
         etat(&mut e, "Alarm", 0.0, -60.0);
         assert!(!e.home && e.fait == 0 && e.alarme.as_deref() == Some("2"));
         assert_eq!(e.empechement(), Some("Préparation à finir"));

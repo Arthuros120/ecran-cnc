@@ -394,7 +394,7 @@ impl App {
         let mut lignes = vec![];
         if let Some(n) = &e.fichier {
             lignes.push(("Fichier", n.clone()));
-            if e.job.estime > 0.0 {
+            if e.job.estime > 0.0 && e.manque_z().is_none() {
                 lignes.push(("Durée", format!("Environ {} min", (e.job.estime / 60.0).round().max(1.0))));
             }
             lignes.push(("Profondeur", e.profondeur().0));
@@ -409,6 +409,16 @@ impl App {
             t.ligne(280.0, y, HAUT, a, P::Moyen, 19.0, doux, 240.0);
             let b: String = if b.chars().count() > 58 { b.chars().take(57).chain(['…']).collect() } else { b };
             y += 23.0 + t.texte(280.0, y + 23.0, 248.0, &b, P::Gras, 22.0, 27.0, encre) + 8.0;
+        }
+        if let Some(m) = e.manque_z().filter(|_| e.fait >= 6 && e.home) {
+            // la fraise peut être loin du plateau : c'est le chariot qui arrive en bas
+            let n = format!("Il manque {} mm. Sortez la fraise de {} mm de plus, ou calez la pièce plus haut.", fr(m, 1), (m + 2.0).ceil());
+            t.texte(280.0, y + 2.0, 248.0, &n, P::Demi, 20.0, 25.0, ROUGE_TEXTE);
+            if t.bouton("Refaire le palpage", r(280.0, 332.0, 480.0, 108.0), "Refaire le palpage", style(BLEU, BLANC, 32.0), e.libre()) {
+                let mut e = self.l.etat();
+                (e.fait, e.essai_contact) = (3, 0);
+            }
+            return;
         }
         let s = if non.is_some() { style(ETEINT, GRIS, 32.0) } else { SUR_BLEU.jauge(Color32::from_rgb(0x8F, 0xD9, 0xC3)) };
         if t.tenir("Démarrer", r(280.0, 332.0, 480.0, 108.0), "Démarrer", "Maintenir appuyé", s, TENIR, non.is_none()) {
