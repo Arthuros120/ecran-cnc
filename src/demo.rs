@@ -164,8 +164,9 @@ impl Cnc {
         } else if g.starts_with("$J=G21G90G53") {
             but[2] = -1.0;
             self.file.push_back((but, 1500.0, "Jog"));
-        } else if g.starts_with("$J=G21G90X0Y0") {
-            self.file.push_back(([self.zero[0], self.zero[1], but[2]], 2500.0, "Jog"));
+        } else if let Some((x, y)) = g.strip_prefix("$J=G21G90X").and_then(|j| j.split_once('F')?.0.split_once('Y')) {
+            let v = |t: &str| t.parse::<f64>().unwrap_or(0.0);
+            self.file.push_back(([self.zero[0] + v(x), self.zero[1] + v(y), but[2]], 2500.0, "Jog"));
         } else if let Some(j) = g.strip_prefix("$J=G21G91") {
             for (i, axe) in ['X', 'Y', 'Z'].into_iter().enumerate() {
                 let Some((_, v)) = j.split_once(axe) else { continue };

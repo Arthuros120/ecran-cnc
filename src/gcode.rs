@@ -13,6 +13,8 @@ pub struct Fichier {
     /// Z le plus bas par rapport au zéro pièce, en mm.
     pub zmin: Option<f64>,
     pub trajet: Vec<Segment>,
+    /// Le tour de la zone usinée : l'enveloppe convexe des passes, arcs compris.
+    pub contour: Vec<[f32; 2]>,
 }
 
 impl Fichier {
@@ -27,6 +29,49 @@ impl Fichier {
         }
         (a[0] <= b[0]).then(|| [b[0] - a[0], b[1] - a[1]])
     }
+}
+/// Enveloppe convexe, dans le sens inverse des aiguilles d'une montre.
+fn enveloppe(mut p: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+    p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    p.dedup();
+    if p.len() < 3 {
+        return p;
+    }
+    let cote = |p: &[[f32; 2]]| {
+        let mut h: Vec<[f32; 2]> = vec![];
+        for &c in p {
+            while let [.., a, b] = h[..] {
+                if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0.0 {
+                    break;
+                }
+                h.pop();
+            }
+            h.push(c);
+        }
+        h.pop();
+        h
+    };
+    let mut h = cote(&p);
+    p.reverse();
+    h.extend(cote(&p));
+    h
+}
+/// Retire les points presque alignés avec leurs voisins : un cercle garde une vingtaine de points.
+fn alleger(mut h: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+    while h.len() > 4 {
+        let n = h.len();
+        let ecart = |i: usize| {
+            let (a, b, c) = (h[(i + n - 1) % n], h[i], h[(i + 1) % n]);
+            let (u, v) = ([c[0] - a[0], c[1] - a[1]], [b[0] - a[0], b[1] - a[1]]);
+            (u[0] * v[1] - u[1] * v[0]).abs() / u[0].hypot(u[1]).max(1e-6)
+        };
+        let (i, e) = (0..n).map(|i| (i, ecart(i))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        if e > 0.5 && n <= 32 {
+            break;
+        }
+        h.remove(i);
+    }
+    h
 }
 /// Pour reconnaître un même contenu, pas pour la sécurité.
 pub fn empreinte(texte: &str) -> u64 {
@@ -68,7 +113,8 @@ fn mots(ligne: &str) -> Vec<(char, f64)> {
 /// Les lignes en coordonnées machine (G28, G30, G53) ne comptent pas.
 pub fn lire(texte: &str) -> Fichier {
     let mut f = Fichier::default();
-    let (mut absolu, mut unite, mut mode) = (true, 1.0, 0);
+    let (mut absolu, mut unite, mut mode, mut a_plat) = (true, 1.0, 0, true);
+    let mut bords: Vec<[f32; 2]> = vec![];
     let mut p: [Option<f64>; 3] = [None; 3];
     let total = texte.lines().count().max(1) as f32;
     for (i, ligne) in texte.lines().enumerate() {
@@ -83,6 +129,8 @@ pub fn lire(texte: &str) -> Fichier {
                 10 => mode = 1,
                 20 => mode = 2,
                 30 => mode = 3,
+                170 => a_plat = true,
+                180 | 190 => a_plat = false,
                 200 => unite = 25.4,
                 210 => unite = 1.0,
                 900 => absolu = true,
@@ -115,14 +163,23 @@ pub fn lire(texte: &str) -> Fichier {
             f.zmin = Some(f.zmin.map_or(z, |m: f64| m.min(z)));
         }
         let (Some(ax), Some(ay), Some(az), Some(bx), Some(by), Some(bz)) = (avant[0], avant[1], avant[2], p[0], p[1], p[2]) else { continue };
-        if !bouge || f.trajet.len() > MAX_SEGMENTS {
+        if !bouge {
             continue;
         }
         let rang = i as f32 / total;
-        let mut trait_ = |a: [f64; 3], b: [f64; 3]| f.trajet.push(Segment { a: a.map(|v| v as f32), b: b.map(|v| v as f32), rapide: mode == 0, rang });
+        let mut trait_ = |a: [f64; 3], b: [f64; 3]| {
+            let (a, b) = (a.map(|v| v as f32), b.map(|v| v as f32));
+            if mode != 0 {
+                bords.extend([[a[0], a[1]], [b[0], b[1]]]);
+            }
+            // le dessin est limité, pas le contour
+            if f.trajet.len() <= MAX_SEGMENTS {
+                f.trajet.push(Segment { a, b, rapide: mode == 0, rang });
+            }
+        };
         let (a, b) = ([ax, ay, az], [bx, by, bz]);
         let (ci, cj) = (val('I').unwrap_or(0.0), val('J').unwrap_or(0.0));
-        if mode >= 2 && (ci != 0.0 || cj != 0.0) {
+        if mode >= 2 && a_plat && (ci != 0.0 || cj != 0.0) {
             let (cx, cy) = (ax + ci, ay + cj);
             let (r, a0) = (ci.hypot(cj), (ay - cy).atan2(ax - cx));
             let mut tour = (by - cy).atan2(bx - cx) - a0;
@@ -144,7 +201,11 @@ pub fn lire(texte: &str) -> Fichier {
         } else {
             trait_(a, b);
         }
+        if bords.len() > 8192 {
+            bords = enveloppe(bords);
+        }
     }
+    f.contour = alleger(enveloppe(bords));
     f
 }
 
@@ -158,6 +219,23 @@ mod essais {
         assert_eq!(lire("G20\nG90 G1 Z-1").zmin, Some(-25.4));
         assert_eq!(lire("(Z-50)\nG1 Z-1 ; Z-9\nG53 G0 Z-70").zmin, Some(-1.0));
         assert_eq!(lire("G28 G91 Z0\nM5").zmin, None);
+    }
+    #[test]
+    fn contour() {
+        // les déplacements rapides ne comptent pas, les points intérieurs non plus
+        let f = lire("G90 G0 X-50 Y-50 Z5\nG0 X0 Y0\nG1 Z-1\nG1 X40\nG1 X20 Y5\nG1 X40 Y30\nG1 X0 Y30\nG1 X0 Y0\nG0 Z5\nG0 X90");
+        assert_eq!(f.contour, [[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]]);
+        // un cercle entier : son étendue vient de l'arc, pas des points écrits
+        let c = lire("G90 G0 X64 Y0 Z5\nG1 Z-1\nG3 X64 Y0 I-64 J0").contour;
+        assert!((8..=32).contains(&c.len()), "{}", c.len());
+        assert!(c.iter().all(|p| (p[0].hypot(p[1]) - 64.0).abs() < 0.1));
+        assert!(c.iter().any(|p| p[1] < -63.0) && c.iter().any(|p| p[0] < -63.0));
+        // un arc vertical (G18) reste sur sa ligne
+        assert_eq!(lire("G90 G0 X0 Y0 Z0\nG18 G2 X10 Z0 I5 K0").contour, [[0.0, 0.0], [10.0, 0.0]]);
+        // long fichier : la fin compte aussi
+        let long: String = (0..130_000).map(|i| format!("X{} Y{}\n", i % 7, i % 5)).collect();
+        assert!(lire(&format!("G90 G0 X0 Y0 Z0\nG1\n{long}X99 Y0")).contour.contains(&[99.0, 0.0]));
+        assert!(lire("G0 X1 Y1 Z1").contour.is_empty());
     }
     #[test]
     fn arcs() {

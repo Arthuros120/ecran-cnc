@@ -12,6 +12,8 @@ pub const CALE: f64 = 1.6;
 /// Descente maximale du palpage, en mm.
 pub const DESCENTE: f64 = 15.0;
 
+pub const HORS_COURSE: &str = "Ça sort de la course de la machine. Décalez la pièce, puis refaites le zéro.";
+
 pub type Reglages = BTreeMap<u32, String>;
 
 #[derive(Clone, Default)]
@@ -67,8 +69,9 @@ pub struct Etat {
     /// 0 : rien vu, 1 : contact fermé, 2 : contact fermé puis ouvert.
     pub essai_contact: u8,
     pub stop_en_cours: bool,
-    /// Un trajet « en haut » ou « au zéro » lancé ici est en cours.
+    /// Un trajet lancé ici est en cours : « en haut », « au zéro » ou le contour.
     pub trajet: bool,
+    pub contour: bool,
     pub reglages: Option<Reglages>,
     pub avis: Option<(String, Instant)>,
 }
@@ -242,7 +245,10 @@ impl Etat {
                 }
                 if e.is_object() && e["type"] != "ALARM" {
                     let code = texte(&e["code"]).unwrap_or_default();
-                    if code == "15" {
+                    if code == "15" && self.trajet {
+                        self.trajet = false;
+                        self.dire(HORS_COURSE);
+                    } else if code == "15" {
                         self.dire("En bout de course : allez dans l’autre sens.");
                     } else {
                         self.dire(format!("Refusé par la CNC (erreur {code})."));
@@ -354,6 +360,16 @@ impl Etat {
             Some(r) => (format!("Il faut {} mm, il en reste {} : c’est bon", court(besoin), court(r)), false),
         }
     }
+    /// Le contour demande un fichier et le zéro X et Y de la pièce.
+    pub fn peut_contour(&self) -> bool {
+        self.libre() && self.home && self.fait >= 3 && self.fichier.is_some() && self.contenu.contour.len() > 1
+    }
+    /// Vrai si un point, compté depuis le zéro pièce, dépasse la course X ou Y réglée dans la carte.
+    pub fn hors_course(&self, points: &[[f64; 2]]) -> bool {
+        let (Some(wco), Some(r)) = (self.wco, &self.reglages) else { return false };
+        let max = [130, 131].map(|k| r.get(&k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(f64::MAX));
+        points.iter().any(|p| (0..2).any(|i| (p[i] + wco[i]).abs() > max[i]))
+    }
     pub fn empechement(&self) -> Option<&'static str> {
         if self.fichier.is_none() {
             Some("Aucun fichier")
@@ -455,6 +471,20 @@ mod essais {
         assert_eq!(l.iter().map(|p| (p.nom(), p.cnc)).collect::<Vec<_>>(), [("ttyUSB0", true), ("ttyAMA0", false)]);
         e.oublier_machine();
         assert_eq!(e.peripheriques, Some(l));
+    }
+    #[test]
+    fn contour_et_course() {
+        let mut e = pret();
+        e.evenement("file:load", &[json!("G90 G0 X0 Y0 Z5\nG1 Z-1\nG1 X40\nG1 Y30"), json!(3), json!("c.nc")]);
+        assert!(e.peut_contour());
+        e.fait = 2;
+        assert!(!e.peut_contour());
+        e.reglages = Some([(130, "295".into()), (131, "166".into())].into());
+        e.wco = Some([10.0, -105.0, -60.0]);
+        assert!(!e.hors_course(&[[0.0, -61.0]]) && e.hors_course(&[[0.0, 0.0], [0.0, -64.0]]) && e.hors_course(&[[290.0, 0.0]]));
+        e.trajet = true;
+        e.evenement("error", &[json!({"type": "ERROR", "code": 15})]);
+        assert!(!e.trajet);
     }
     #[test]
     fn nombres() {

@@ -389,7 +389,9 @@ impl App {
         let non = e.empechement();
         let (fond, encre) = if non.is_some() { (BLANC, ENCRE) } else { (VERT, BLANC) };
         t.aplat(q, fond, 14);
-        t.titre(280.0, 34.0, non.unwrap_or("Tout est prêt"), 36.0, encre);
+        let bouge = e.deplace();
+        let contour = e.trajet && e.contour;
+        t.titre(280.0, 34.0, if contour { "Contour en cours" } else { non.unwrap_or("Tout est prêt") }, 36.0, encre);
         let doux = if non.is_some() { GRIS } else { Color32::from_rgb(0xB5, 0xDD, 0xD2) };
         let mut lignes = vec![];
         if let Some(n) = &e.fichier {
@@ -403,15 +405,31 @@ impl App {
         }
         let dessin = r(540.0, 84.0, 224.0, 224.0);
         t.aplat(dessin, if non.is_some() { BLEU } else { VERT_NUIT }, 11);
-        self.dessiner_trajet(t, f, e, dessin, 1.0, false);
+        self.dessiner_trajet(t, f, e, dessin, 1.0, contour);
         let mut y = 86.0;
         for (a, b) in lignes {
             t.ligne(280.0, y, HAUT, a, P::Moyen, 19.0, doux, 240.0);
             let b: String = if b.chars().count() > 58 { b.chars().take(57).chain(['…']).collect() } else { b };
             y += 23.0 + t.texte(280.0, y + 23.0, 248.0, &b, P::Gras, 22.0, 27.0, encre) + 8.0;
         }
-        let s = if non.is_some() { style(ETEINT, GRIS, 32.0) } else { SUR_BLEU.jauge(Color32::from_rgb(0x8F, 0xD9, 0xC3)) };
-        if t.tenir("Démarrer", r(280.0, 332.0, 480.0, 108.0), "Démarrer", "Maintenir appuyé", s, TENIR, non.is_none()) {
+        if bouge {
+            if t.bouton("Stop", r(280.0, 332.0, 480.0, 108.0), "Stop", style(ROUGE_TEXTE, BLANC, 40.0), true) {
+                self.l.jog_stop();
+            }
+            return;
+        }
+        // le tour de la zone, fraise en haut, pour voir si tout tient sur la pièce
+        let jauge = Color32::from_rgb(0x8F, 0xD9, 0xC3);
+        let s = match (e.peut_contour(), non.is_some()) {
+            (false, _) => style(ETEINT, GRIS, 26.0),
+            (_, true) => style(BLEU, BLANC, 26.0),
+            _ => Style { taille: 26.0, ..CONTOUR },
+        };
+        if t.tenir("Contour", r(280.0, 332.0, 233.0, 108.0), "Voir le contour", "Maintenir appuyé", s, TENIR, e.peut_contour()) {
+            self.l.faire_contour();
+        }
+        let s = if non.is_some() { style(ETEINT, GRIS, 32.0) } else { SUR_BLEU.jauge(jauge) };
+        if t.tenir("Démarrer", r(527.0, 332.0, 233.0, 108.0), "Démarrer", "Maintenir appuyé", s, TENIR, non.is_none()) {
             self.l.demarrer();
         }
     }

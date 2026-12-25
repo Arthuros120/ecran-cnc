@@ -12,6 +12,7 @@ la connexion de la CNC et ne change aucun réglage. Il l'ouvre seulement quand o
 - **Connexion** : si aucune CNC n'est connectée dans gSender, liste ce qui est branché en USB et connecte celle qu'on touche.
 - **Fichiers** : liste des G-code du dossier personnel du Pi, les plus récents d'abord, avec aperçu du tracé avant de charger.
 - **Fonctions rapides** : roue de déplacement à 8 directions, fraise en haut, aller au zéro X et Y de la pièce (la fraise monte d'abord), avec Stop en route.
+- **Voir le contour** : avant de démarrer, la fraise, tout en haut, fait le tour de la zone à usiner (arcs compris). Refusé si le tour sort de la course de la machine. Stop en route.
 - **Téléphone et tablette** : un QR code ouvre gSender.
 - **Configurations** : versions numérotées des réglages, au format « Import » de gSender.
 - **Quitter vers le bureau** (dans Paramètres) : rend le petit écran au Raspberry Pi ; un bouton « Ouvrir l'écran CNC » y reste pour revenir.
@@ -40,7 +41,7 @@ et `dossiers` (liste des dossiers où chercher les G-code, à la place du dossie
 
 ## Publier une version
 
-Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.0.3` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.0.3`.
+Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.1.0` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.1.0`.
 GitHub compile pour le Pi et publie. L'écran cherche toutes les 6 heures ; il installe pendant la veille,
 jamais pendant un usinage ou une préparation. Il vérifie l'empreinte SHA-256 donnée par GitHub, lance la nouvelle version,
 et revient tout seul à la précédente si elle ne s'affiche pas. Seules ces deux versions restent sur la carte.

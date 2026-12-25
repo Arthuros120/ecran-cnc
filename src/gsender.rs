@@ -3,7 +3,7 @@
 //! Il demande à gSender de l'ouvrir seulement quand on touche la CNC dans la liste, et qu'aucune n'est connectée.
 //! Il charge un fichier seulement quand on le choisit à l'écran, machine au repos, et ne le démarre jamais avec.
 
-use crate::etat::{Etat, Palpage, CALE, DESCENTE};
+use crate::etat::{Etat, Palpage, CALE, DESCENTE, HORS_COURSE};
 use crate::fichiers::Apercu;
 use serde_json::{json, Value};
 use std::net::{IpAddr, TcpStream, UdpSocket};
@@ -258,8 +258,19 @@ impl Liaison {
         self.cmd(json!(["gcode", ligne_jog(d)]));
     }
     pub fn jog_stop(&self) {
-        self.etat().trajet = false;
+        let trajet = std::mem::take(&mut self.etat().trajet);
         self.cmd(json!(["jog:cancel"]));
+        if trajet {
+            // appuyé pile entre deux lignes du contour, le premier ordre peut arriver trop tôt
+            self.a_part(|l| {
+                for _ in 0..3 {
+                    thread::sleep(Duration::from_millis(200));
+                    if l.etat().mach == "Jog" {
+                        l.cmd(json!(["jog:cancel"]));
+                    }
+                }
+            });
+        }
     }
     pub fn zero_xy(&self) {
         if self.etat().libre() {
@@ -287,32 +298,45 @@ impl Liaison {
     }
     /// Monte la fraise tout en haut.
     pub fn fraise_en_haut(&self) {
-        self.trajet(false);
+        self.trajet(vec![], false);
     }
     /// Monte d'abord, puis va au-dessus du zéro X et Y de la pièce, sans redescendre.
     pub fn aller_au_zero(&self) {
-        self.trajet(true);
+        self.trajet(vec![[0.0; 2]], false);
+    }
+    /// Fait le tour de la zone à usiner, fraise tout en haut : elle ne peut toucher ni la pièce ni les brides.
+    pub fn faire_contour(&self) {
+        let mut e = self.etat();
+        if !e.peut_contour() {
+            return;
+        }
+        let mut p: Vec<[f64; 2]> = e.contenu.contour.iter().map(|p| p.map(|v| (v as f64 * 1000.0).round() / 1000.0)).collect();
+        if e.hors_course(&p) {
+            return e.dire(HORS_COURSE);
+        }
+        // on part du coin le plus proche, et on y revient
+        let ecart = |q: &[f64; 2]| (q[0] - e.wpos[0]).hypot(q[1] - e.wpos[1]);
+        let i = (0..p.len()).min_by(|&a, &b| ecart(&p[a]).total_cmp(&ecart(&p[b]))).unwrap_or(0);
+        p.rotate_left(i);
+        p.push(p[0]);
+        drop(e);
+        self.cmd(json!(["gcode", "M5"]));
+        self.trajet(p, true);
     }
     /// En déplacements « jog » : Stop les arrête net, sans alarme ni position perdue.
     /// X et Y ne partent que si la fraise est vraiment arrivée en haut.
-    fn trajet(&self, zero: bool) {
+    /// Les lignes partent une par une : gSender enverrait la suite d'une liste même après Stop.
+    fn trajet(&self, points: Vec<[f64; 2]>, contour: bool) {
         let mut e = self.etat();
         if !e.libre() || !e.home {
             return;
         }
-        e.trajet = true;
+        (e.trajet, e.contour) = (true, contour);
         drop(e);
         self.a_part(move |l| {
             l.cmd(json!(["gcode", "$J=G21G90G53Z-1F1000"]));
-            let (mut immobile, mut haut) = (Instant::now(), false);
             // l'axe Z peut mettre 45 s à remonter toute sa course
-            l.attendre(90_000, |e| {
-                if e.mach != "Idle" {
-                    immobile = Instant::now();
-                }
-                haut = e.mach == "Idle" && e.mpos[2] > -1.2;
-                haut || !e.trajet || immobile.elapsed() > Duration::from_secs(3)
-            });
+            let haut = l.arrivee(90_000, |e| e.mach == "Idle" && e.mpos[2] > -1.2);
             if !l.etat().trajet {
                 return;
             }
@@ -321,13 +345,40 @@ impl Liaison {
                 e.trajet = false;
                 return e.dire("La fraise n’est pas arrivée en haut. X et Y n’ont pas bougé.");
             }
-            if zero {
-                l.cmd(json!(["gcode", "$J=G21G90X0Y0F1500"]));
-                l.attendre(1500, |e| e.mach == "Jog" || !e.trajet);
-                l.attendre(60_000, |e| e.mach != "Jog" || !e.trajet);
+            for (i, [x, y]) in points.iter().copied().enumerate() {
+                if !l.etat().trajet {
+                    return;
+                }
+                l.cmd(json!(["gcode", format!("$J=G21G90X{x}Y{y}F1500")]));
+                let fin = i + 1 == points.len();
+                let ok = l.arrivee(60_000, |e| (e.wpos[0] - x).hypot(e.wpos[1] - y) < 0.1 && (!fin || e.mach == "Idle"));
+                let mut e = l.etat();
+                if !e.trajet {
+                    return;
+                }
+                if !ok {
+                    e.trajet = false;
+                    return e.dire("La machine s’est arrêtée en route. Regardez gSender.");
+                }
             }
-            l.etat().trajet = false;
+            let mut e = l.etat();
+            e.trajet = false;
+            if contour {
+                e.dire("Tour terminé. Si la fraise est restée au-dessus de la pièce, vous pouvez démarrer.");
+            }
         });
+    }
+    /// Attend d'être arrivé. Rend faux après Stop, ou si la machine reste immobile 3 s en chemin.
+    fn arrivee(&self, ms: u64, la: impl Fn(&Etat) -> bool) -> bool {
+        let (mut immobile, mut ok) = (Instant::now(), false);
+        self.attendre(ms, |e| {
+            if e.mach != "Idle" {
+                immobile = Instant::now();
+            }
+            ok = la(e);
+            ok || !e.trajet || immobile.elapsed() > Duration::from_secs(3)
+        });
+        ok
     }
     /// Donne le fichier à gSender, qui le montre aussi dans sa fenêtre. Ne démarre rien.
     pub fn charger(&self, a: Arc<Apercu>) {
