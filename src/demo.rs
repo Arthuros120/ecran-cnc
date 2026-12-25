@@ -162,12 +162,14 @@ impl Cnc {
         } else if g.starts_with("G10") {
             (self.zero[0], self.zero[1]) = (self.pos[0], self.pos[1]);
         } else if let Some(j) = g.strip_prefix("$J=G21G91") {
-            let i = "XYZ".find(&j[..1]).unwrap_or(0);
-            but[i] += j[1..].split('F').next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-            if but[i] < COURSES[i].0 || but[i] > COURSES[i].1 {
-                return dire("error", json!([{"type":"ERROR","code":15}]));
+            for (i, axe) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+                let Some((_, v)) = j.split_once(axe) else { continue };
+                but[i] += v.split(|c: char| c.is_ascii_uppercase()).next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                if but[i] < COURSES[i].0 || but[i] > COURSES[i].1 {
+                    return dire("error", json!([{"type":"ERROR","code":15}]));
+                }
             }
-            self.file.push_back((but, if i == 2 { 300.0 } else { 1500.0 }, "Jog"));
+            self.file.push_back((but, if j.contains('Z') { 300.0 } else { 1500.0 }, "Jog"));
         } else if g.contains("G53") {
             but[2] = -1.0;
             self.file.push_back((but, 1500.0, "Run"));

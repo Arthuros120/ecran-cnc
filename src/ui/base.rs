@@ -168,6 +168,22 @@ impl Toile<'_> {
         // un appui bref peut commencer et finir dans la même image ; un appui long ou qui glisse un peu compte aussi
         (actif && (r.clicked() || (etait && relache && dedans)), tenu && dedans)
     }
+    /// L'endroit de l'appui, dès l'appui et une seule fois, même si le doigt tremble au bord ; puis celui du doigt tenu.
+    pub fn appui_ou(&mut self, id: &str, q: Rect) -> (Option<egui::Pos2>, Option<egui::Pos2>) {
+        let r = self.zone(id, q, true);
+        let cle = Id::unique((id, "parti"));
+        let (ou, appuye) = self.ui.input(|i| (i.pointer.press_origin().or(i.pointer.interact_pos()).or(i.pointer.latest_pos()), i.pointer.any_down()));
+        let ou = ou.map(|p| p - self.o);
+        let tenu = r.is_pointer_button_down_on();
+        let deja = self.ui.data(|d| d.get_temp::<bool>(cle)).unwrap_or(false);
+        self.ui.data_mut(|d| d.insert_temp(cle, tenu || (deja && appuye)));
+        // un appui très bref commence et finit dans la même image
+        (ou.filter(|_| !deja && (tenu || r.clicked())), ou.filter(|_| tenu))
+    }
+    pub fn appui(&mut self, id: &str, q: Rect) -> (bool, bool) {
+        let (parti, tenu) = self.appui_ou(id, q);
+        (parti.is_some(), tenu.is_some())
+    }
     pub fn bouton(&mut self, id: &str, q: Rect, t: &str, s: Style, actif: bool) -> bool {
         let (oui, tenu) = self.touche(id, q, actif);
         self.fond_bouton(q, s, tenu);

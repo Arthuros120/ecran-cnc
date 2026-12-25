@@ -1,7 +1,9 @@
 //! Liaison avec gSender : client socket.io minimal, comme un écran de plus.
-//! Il n'ouvre et ne ferme jamais le port de la CNC, ne charge aucun fichier et ne change aucun réglage.
+//! Il n'ouvre et ne ferme jamais le port de la CNC et ne change aucun réglage.
+//! Il charge un fichier seulement quand on le choisit à l'écran, machine au repos, et ne le démarre jamais avec.
 
 use crate::etat::{Etat, Palpage, CALE, DESCENTE};
+use crate::fichiers::Apercu;
 use serde_json::{json, Value};
 use std::net::{IpAddr, TcpStream, UdpSocket};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -197,14 +199,14 @@ impl Liaison {
             l.verifier(|e| e.home_en_cours.is_some() || e.home || e.mach == "Alarm");
         });
     }
-    pub fn jog(&self, axe: char, distance: f64) {
+    /// Un déplacement relatif. En diagonale, X et Y partent ensemble, en ligne droite.
+    pub fn jog(&self, d: [f64; 3]) {
         let mut e = self.etat();
         if e.usine() || !["Idle", "Jog"].contains(&e.mach.as_str()) {
             return e.dire("La machine est occupée.");
         }
         drop(e);
-        let f = if axe == 'Z' { 100 } else { 1000 };
-        self.cmd(json!(["gcode", format!("$J=G21G91{axe}{distance}F{f}")]));
+        self.cmd(json!(["gcode", ligne_jog(d)]));
     }
     pub fn jog_stop(&self) {
         self.cmd(json!(["jog:cancel"]));
@@ -246,6 +248,29 @@ impl Liaison {
         if ok {
             self.cmd(json!(["gcode", ["G21 G90", "G53 G0 Z-1", "G0 X0 Y0"]]));
         }
+    }
+    /// Donne le fichier à gSender, qui le montre aussi dans sa fenêtre. Ne démarre rien.
+    pub fn charger(&self, a: Arc<Apercu>) {
+        self.a_part(move |l| {
+            let port = {
+                let mut e = l.etat();
+                if !e.libre() {
+                    return e.dire("La machine est occupée.");
+                }
+                e.port.clone().unwrap_or_default()
+            };
+            let nom = nom_envoye(&a.entree.nom);
+            let ok = match l.adresse() {
+                Some(adr) => envoyer_fichier(&adr, &port, &nom, &a.octets),
+                // démonstration : pas de gSender
+                None => {
+                    l.etat().evenement("file:load", &[json!(crate::fichiers::latin1(&a.octets)), json!(a.octets.len()), json!(nom)]);
+                    true
+                }
+            };
+            let ok = ok && l.attendre(8000, |e| e.empreinte == a.empreinte && e.fichier.as_deref() == Some(&nom));
+            l.etat().dire(if ok { format!("{nom} est chargé dans gSender.") } else { "gSender n’a pas chargé le fichier.".into() });
+        });
     }
     pub fn demarrer(&self) {
         let ok = self.etat().empechement().is_none();
@@ -320,7 +345,51 @@ fn ecrire(file: Receiver<String>, sortie: Arc<Mutex<Option<WebSocket<TcpStream>>
     }
 }
 
+fn ligne_jog(d: [f64; 3]) -> String {
+    let axes: String = ['X', 'Y', 'Z'].iter().zip(d).filter(|x| x.1 != 0.0).map(|(a, v)| format!("{a}{v}")).collect();
+    format!("$J=G21G91{axes}F{}", if d[2] != 0.0 { 100 } else { 1000 })
+}
+/// gSender lit le nom comme du latin-1. Un guillemet ou un retour à la ligne couperait l'envoi.
+fn nom_envoye(n: &str) -> String {
+    n.chars().map(|c| if matches!(c, '"' | '\\' | '%') || c.is_control() || c as u32 > 0xFF { '_' } else { c }).collect()
+}
+fn corps(port: &str, nom: &str, octets: &[u8]) -> (String, Vec<u8>) {
+    let mut n = 0u64;
+    let b = loop {
+        let b = format!("----ecran-cnc-{n}");
+        if !octets.windows(b.len()).any(|w| w == b.as_bytes()) {
+            break b;
+        }
+        n += 1;
+    };
+    let mut v = format!("--{b}\r\nContent-Disposition: form-data; name=\"port\"\r\n\r\n{port}\r\n--{b}\r\nContent-Disposition: form-data; name=\"gcode\"; filename=\"").into_bytes();
+    v.extend(nom.chars().map(|c| c as u8));
+    v.extend(b"\"\r\nContent-Type: application/octet-stream\r\n\r\n");
+    v.extend(octets);
+    v.extend(format!("\r\n--{b}--\r\n").bytes());
+    (format!("multipart/form-data; boundary={b}"), v)
+}
+fn envoyer_fichier(adresse: &str, port: &str, nom: &str, octets: &[u8]) -> bool {
+    let (genre, v) = corps(port, nom, octets);
+    let a = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).proxy(None).build().new_agent();
+    a.post(format!("http://{adresse}/api/file")).header("Content-Type", genre).send(&v[..]).is_ok()
+}
 fn lire_json(url: &str) -> Option<Value> {
     let a = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(4))).proxy(None).build().new_agent();
     serde_json::from_str(&a.get(url).call().ok()?.body_mut().read_to_string().ok()?).ok()
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    #[test]
+    fn lignes_et_envoi() {
+        assert_eq!(ligne_jog([10.0, 0.0, 0.0]), "$J=G21G91X10F1000");
+        assert_eq!(ligne_jog([-0.1, 0.1, 0.0]), "$J=G21G91X-0.1Y0.1F1000");
+        assert_eq!(ligne_jog([0.0, 0.0, -1.0]), "$J=G21G91Z-1F100");
+        assert_eq!(nom_envoye("pièce \"1\"\n€.nc"), "pièce _1___.nc");
+        let (genre, v) = corps("/dev/x", "é.nc", b"----ecran-cnc-0\nG0 X1");
+        assert!(genre.ends_with("----ecran-cnc-1"));
+        assert!(v.windows(14).any(|w| w == b"filename=\"\xE9.nc"));
+    }
 }

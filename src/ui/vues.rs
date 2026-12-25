@@ -4,11 +4,13 @@ use super::base::*;
 use super::{App, Page, CENTRE};
 use crate::configs::{self, ecarts, quand, Resultat};
 use crate::etat::{fr, Etat};
+use crate::gcode::Fichier;
 use crate::maj::{Suivi, REDEMARRER, VERSION};
 use crate::trois_d::Clip;
 use chrono::{Local, Timelike};
 use eframe::egui::{pos2, vec2, Align2, Color32, Pos2, Rect, Shape, Stroke};
 use eframe::Frame;
+use std::sync::Arc;
 use std::time::Duration;
 
 const PLEIN: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 800.0, y: 480.0 } };
@@ -29,6 +31,48 @@ fn eteint(s: Style, actif: bool) -> Style {
 fn heure() -> String {
     let h = Local::now();
     format!("{}:{:02}", h.hour(), h.minute())
+}
+/// Une part de roue aux coins arrondis, avec un écart constant entre voisines.
+fn part(t: &Toile, m: Pos2, axe: f32, demi: f32, dedans: f32, dehors: f32, c: Color32) {
+    use eframe::egui::{Mesh, Vec2};
+    const RAYON: f32 = 9.0;
+    const ECART: f32 = 2.5;
+    let bord = |r: f32| demi - ((ECART + RAYON) / r).asin();
+    let mut p = Vec::new();
+    let mut arc = |centre: Pos2, r: f32, a: f32, b: f32, n: usize| p.extend((0..=n).map(|i| centre + Vec2::angled(a + (b - a) * i as f32 / n as f32) * r));
+    let (re, ri) = (dehors - RAYON, dedans + RAYON);
+    let (ae, ai) = (bord(re), bord(ri));
+    let droit = std::f32::consts::FRAC_PI_2;
+    arc(m, dehors, axe - ae, axe + ae, 16);
+    arc(m + Vec2::angled(axe + ae) * re, RAYON, axe + ae, axe + demi + droit, 6);
+    arc(m + Vec2::angled(axe + ai) * ri, RAYON, axe + demi + droit, axe + ai + 2.0 * droit, 6);
+    arc(m, dedans, axe + ai, axe - ai, 10);
+    arc(m + Vec2::angled(axe - ai) * ri, RAYON, axe - ai - 2.0 * droit, axe - demi - droit, 6);
+    arc(m + Vec2::angled(axe - ae) * re, RAYON, axe - demi - droit, axe - ae, 6);
+    let mut f = Mesh::default();
+    f.colored_vertex(m + Vec2::angled(axe) * (dedans + dehors) / 2.0, c);
+    let n = p.len() as u32;
+    for (i, q) in p.iter().enumerate() {
+        f.colored_vertex(*q, c);
+        f.add_triangle(0, i as u32 + 1, (i as u32 + 1) % n + 1);
+    }
+    t.forme(Shape::mesh(f));
+    // le trait lisse le bord, que le remplissage laisse en escalier
+    t.forme(Shape::closed_line(p, Stroke::new(1.2, c)));
+}
+/// Une pointe de flèche pleine, tournée vers `u`.
+fn fleche(t: &Toile, m: Pos2, u: eframe::egui::Vec2, k: f32, c: Color32) {
+    let v = u.rot90();
+    t.forme(Shape::convex_polygon(vec![m + u * k, m - u * k * 0.5 + v * k * 0.8, m - u * k * 0.5 - v * k * 0.8], c, Stroke::NONE));
+}
+/// Date d'un fichier, dite simplement.
+fn age(d: std::time::SystemTime) -> String {
+    let d = chrono::DateTime::<Local>::from(d);
+    match (Local::now().date_naive() - d.date_naive()).num_days() {
+        0 => d.format("Aujourd’hui, %Hh%M").to_string(),
+        1 => d.format("Hier, %Hh%M").to_string(),
+        _ => quand(&d.format("%Y-%m-%dT%H:%M").to_string()),
+    }
 }
 fn alarme(code: &str) -> &'static str {
     match code {
@@ -52,6 +96,7 @@ enum Icone {
     Telephone,
     Fiche,
     Curseurs,
+    Dossier,
 }
 fn icone(t: &Toile, i: Icone, m: Pos2, c: Color32) {
     let s = Stroke::new(3.2, c);
@@ -84,6 +129,9 @@ fn icone(t: &Toile, i: Icone, m: Pos2, c: Color32) {
             l(&[(-13., -16.), (6., -16.), (13., -9.), (13., 16.), (-13., 16.), (-13., -17.6)]);
             l(&[(-6., -3.), (6., -3.)]);
             l(&[(-6., 6.), (6., 6.)]);
+        }
+        Icone::Dossier => {
+            l(&[(-15., -11.), (-4., -11.), (0., -6.), (15., -6.), (15., 12.), (-15., 12.), (-15., -12.6)]);
         }
         Icone::Curseurs => {
             for (y, x) in [(-11., 6.), (0., -7.), (11., 3.)] {
@@ -125,6 +173,7 @@ impl App {
             Page::Preparer => self.vue_preparer(t, f, e),
             Page::Deplacer(zero) => self.vue_deplacer(t, e, zero),
             Page::Configs => self.vue_configs(t, e),
+            Page::Fichiers => self.vue_fichiers(t, f, e),
             Page::Telephone => self.vue_telephone(t),
             Page::Parametres => self.vue_parametres(t, e),
         }
@@ -152,8 +201,15 @@ impl App {
         };
         t.forme(Shape::circle_filled(pos2(150.0, 45.0), 8.0, c));
         t.ligne(168.0, 45.0, GAUCHE, etat, P::Gras, 24.0, ENCRE, 240.0);
-        let fichier = e.fichier.as_deref().unwrap_or("Aucun fichier chargé");
-        t.ligne(776.0, 45.0, DROITE, fichier, P::Demi, 21.0, GRIS, 340.0);
+        // le nom du fichier est aussi le bouton qui permet d'en changer
+        let q = r(440.0, 14.0, 336.0, 58.0);
+        let (oui, tenu) = t.touche("Fichiers", q, true);
+        t.aplat(q, if tenu { ETEINT } else { BLANC }, 11);
+        icone(t, Icone::Dossier, pos2(470.0, 43.0), BLEU);
+        t.ligne(500.0, 43.0, GAUCHE, e.fichier.as_deref().unwrap_or("Choisir un fichier"), P::Gras, 21.0, ENCRE, 264.0);
+        if oui {
+            self.aller(Page::Fichiers);
+        }
 
         let q = r(24.0, 84.0, 400.0, 372.0);
         t.aplat(q, BLEU, 14);
@@ -354,10 +410,12 @@ impl App {
     }
 
     fn dessiner_trajet(&mut self, t: &Toile, f: &mut Frame, e: &Etat, q: Rect, avance: f32, fraise: bool) {
+        self.dessiner_contenu(t, f, &e.contenu, q, avance, fraise.then(|| e.wpos.map(|v| v as f32)));
+    }
+    fn dessiner_contenu(&mut self, t: &Toile, f: &mut Frame, c: &Arc<Fichier>, q: Rect, avance: f32, p: Option<[f32; 3]>) {
         let ppp = t.ui.ctx().pixels_per_point();
         let taille = [(q.width() * ppp).round() as i32, (q.height() * ppp).round() as i32];
-        let p = fraise.then(|| e.wpos.map(|v| v as f32));
-        if let Some(i) = self.atelier.as_mut().and_then(|a| a.trajet(&e.contenu, avance, p, taille, f)) {
+        if let Some(i) = self.atelier.as_mut().and_then(|a| a.trajet(c, avance, p, taille, f)) {
             t.image(i, q);
         }
     }
@@ -381,45 +439,100 @@ impl App {
                 self.page = self.retour;
             }
         }
-        let s = style(BLEU, BLANC, 32.0);
-        let case = |c: usize, l: usize| r(24.0 + 107.0 * c as f32, 100.0 + 120.0 * l as f32, 99.0, 112.0);
-        let boutons = [
-            ('Y', 1.0, "Y +", case(1, 0)),
-            ('X', -1.0, "X \u{2212}", case(0, 1)),
-            ('X', 1.0, "X +", case(2, 1)),
-            ('Y', -1.0, "Y \u{2212}", case(1, 2)),
-            ('Z', 1.0, "Z\nmonter", r(360.0, 100.0, 104.0, 172.0)),
-            ('Z', -1.0, "Z\ndescendre", r(360.0, 280.0, 104.0, 172.0)),
-        ];
-        for (axe, sens, nom, q) in boutons {
-            // dès l'appui, pas au relâcher
-            let id = nom.lines().last().unwrap();
-            let cle = eframe::egui::Id::unique((id, "parti"));
-            let (bref, tenu) = t.touche(id, q, true);
-            let deja = t.ui.data(|d| d.get_temp::<bool>(cle)).unwrap_or(false);
-            // un seul pas par appui, même si le doigt tremble au bord du bouton
-            let appuye = t.ui.input(|i| i.pointer.any_down());
-            t.ui.data_mut(|d| d.insert_temp(cle, tenu || (deja && appuye)));
-            t.aplat(q, if tenu { BLEU_NUIT } else { s.fond }, 11);
-            t.libelle(q, nom, None, if axe == 'Z' { style(BLEU, BLANC, 19.0) } else { s });
-            if !deja && (tenu || bref) {
-                self.l.jog(axe, sens * self.pas);
+        if let Some([x, y]) = self.roue(t, pos2(204.0, 276.0), bouge) {
+            self.l.jog([x * self.pas, y * self.pas, 0.0]);
+        }
+        for (id, sens, y) in [("monter", 1.0, 92.0), ("descendre", -1.0, 280.0)] {
+            let q = r(400.0, y, 98.0, 180.0);
+            let (appui, tenu) = t.appui(id, q);
+            t.aplat(q, if tenu { BLEU_NUIT } else { BLEU }, 16);
+            let (m, k) = (q.center(), sens as f32);
+            fleche(t, m - vec2(0.0, 46.0 * k), vec2(0.0, -k), 15.0, BLANC);
+            t.ligne(m.x, m.y + 4.0 * k, CENTRE, if sens > 0.0 { "Z +" } else { "Z \u{2212}" }, P::Gras, 32.0, BLANC, 80.0);
+            t.ligne(m.x, m.y + 44.0 * k, CENTRE, id, P::Demi, 18.0, BLANC, 84.0);
+            if appui {
+                self.l.jog([0.0, 0.0, sens * self.pas]);
             }
         }
-        t.ligne(488.0, 112.0, GAUCHE, "Distance par appui, en mm", P::Moyen, 20.0, GRIS, 288.0);
+        t.ligne(512.0, 108.0, GAUCHE, "Distance par appui, en mm", P::Moyen, 20.0, GRIS, 264.0);
         for (i, v) in [0.1, 1.0, 10.0].into_iter().enumerate() {
             let choisi = self.pas == v;
             let s = if choisi { style(ENCRE, BLANC, 28.0) } else { style(BLANC, ENCRE, 28.0).bord(ENCRE) };
             let nom = v.to_string().replace('.', ",");
-            if t.bouton(&format!("pas {nom}"), r(488.0 + 98.7 * i as f32, 134.0, 90.6, 72.0), &nom, s, true) {
+            if t.bouton(&format!("pas {nom}"), r(512.0 + 91.0 * i as f32, 130.0, 82.0, 72.0), &nom, s, true) {
                 self.pas = v;
             }
         }
         for (i, a) in ["X", "Y", "Z"].into_iter().enumerate() {
             let y = 262.0 + 66.0 * i as f32;
-            t.ligne(488.0, y, GAUCHE, a, P::Etroit, 52.0, GRIS, 60.0);
-            t.ligne(776.0, y, DROITE, &fr(e.wpos[i], 1), P::Etroit, 52.0, ENCRE, 240.0);
+            t.ligne(512.0, y, GAUCHE, a, P::Etroit, 52.0, GRIS, 60.0);
+            t.ligne(776.0, y, DROITE, &fr(e.wpos[i], 1), P::Etroit, 52.0, ENCRE, 220.0);
         }
+    }
+    /// La roue de déplacement : 8 directions autour du pas choisi. Rend la direction dès l'appui, une seule fois.
+    /// Pendant un mouvement, le centre devient un bouton Stop.
+    fn roue(&mut self, t: &mut Toile, m: Pos2, bouge: bool) -> Option<[f64; 2]> {
+        const BORD: f32 = 184.0;
+        const DEHORS: f32 = 167.0;
+        const DEDANS: f32 = 66.0;
+        t.forme(Shape::circle_filled(m, BORD, ENCRE));
+        // graduée comme la manivelle d'une machine
+        for i in 0..72 {
+            let u = eframe::egui::Vec2::angled(i as f32 * 5f32.to_radians());
+            let l = if i % 9 == 0 { 10.0 } else { 5.0 };
+            t.forme(Shape::line_segment([m + u * (BORD - 3.5), m + u * (BORD - 3.5 - l)], Stroke::new(1.6, TRAIT)));
+        }
+        let quart = std::f32::consts::FRAC_PI_4;
+        let (parti, tenu) = t.appui_ou("roue", Rect::from_center_size(m, vec2(2.0 * BORD, 2.0 * BORD)));
+        // le secteur du doigt, compté depuis X + dans le sens de l'horloge
+        let secteur = |p: Pos2| {
+            let v = p - m;
+            (DEDANS - 4.0..=BORD).contains(&v.length()).then(|| (v.angle() / quart).round().rem_euclid(8.0) as usize)
+        };
+        let (parti, tenu) = (parti.and_then(secteur), tenu.and_then(secteur));
+        const NOMS: [(&str, [f64; 2]); 8] = [
+            ("X +", [1.0, 0.0]),
+            ("X + Y \u{2212}", [1.0, -1.0]),
+            ("Y \u{2212}", [0.0, -1.0]),
+            ("X \u{2212} Y \u{2212}", [-1.0, -1.0]),
+            ("X \u{2212}", [-1.0, 0.0]),
+            ("X \u{2212} Y +", [-1.0, 1.0]),
+            ("Y +", [0.0, 1.0]),
+            ("X + Y +", [1.0, 1.0]),
+        ];
+        for (i, (nom, _)) in NOMS.iter().enumerate() {
+            let u = eframe::egui::Vec2::angled(quart * i as f32);
+            let droit = i % 2 == 0;
+            let fond = match (tenu == Some(i), droit) {
+                (true, _) => BLEU_PALE,
+                (_, true) => BLEU,
+                _ => Color32::from_rgb(0x33, 0x46, 0x5A),
+            };
+            let encre = if tenu == Some(i) { ENCRE } else { BLANC };
+            part(t, m, quart * i as f32, quart / 2.0, DEDANS, DEHORS, fond);
+            super::essai::bouton(nom, Rect::from_center_size(m + u * 116.0 + t.o, vec2(8.0, 8.0)), true);
+            if droit {
+                fleche(t, m + u * 149.0, u, 11.0, encre);
+                t.ligne((m + u * 111.0).x, (m + u * 111.0).y, CENTRE, nom, P::Gras, 31.0, encre, 80.0);
+            } else {
+                t.forme(Shape::line_segment([m + u * 90.0, m + u * 128.0], Stroke::new(6.0, encre)));
+                fleche(t, m + u * 130.0, u, 17.0, encre);
+            }
+        }
+        if bouge {
+            let q = Rect::from_center_size(m, vec2(84.0, 84.0));
+            let (stop, tenu) = t.appui("Stop au centre", q);
+            t.forme(Shape::circle_filled(m, 58.0, if tenu { ROUGE } else { ROUGE_TEXTE }));
+            t.ligne(m.x, m.y, CENTRE, "Stop", P::Gras, 32.0, BLANC, 100.0);
+            if stop {
+                self.l.jog_stop();
+            }
+        } else {
+            t.forme(Shape::circle_filled(m, 58.0, BLANC));
+            t.ligne(m.x, m.y - 8.0, CENTRE, &self.pas.to_string().replace('.', ","), P::EtroitGras, 58.0, ENCRE, 100.0);
+            t.ligne(m.x, m.y + 31.0, CENTRE, "mm", P::Demi, 20.0, GRIS, 100.0);
+        }
+        parti.map(|i| NOMS[i].1)
     }
 
     // ---------- pendant un mouvement ----------
@@ -708,8 +821,6 @@ impl App {
         }
     }
 
-    // ---------- configurations ----------
-
     fn tableau(t: &Toile, x: f32, y: f32, l: f32, lignes: &[[String; 3]], max: usize, c: Color32, doux: Color32) -> f32 {
         let mut y = y;
         for [n, a, b] in lignes.iter().take(max) {
@@ -725,6 +836,77 @@ impl App {
         }
         y
     }
+
+    // ---------- fichiers du Pi ----------
+
+    fn vue_fichiers(&mut self, t: &mut Toile, f: &mut Frame, e: &Etat) {
+        const PAR_PAGE: usize = 4;
+        self.entete(t, "Choisir un fichier");
+        let ctx = t.ui.ctx().clone();
+        self.fichiers.suivre(self.p.dossiers_gcode(), &ctx);
+        let choix = self.fichiers.choix();
+        let liste = self.fichiers.liste();
+        let vide = |t: &Toile, texte: &str| {
+            t.texte(24.0, 110.0, 340.0, texte, P::Demi, 23.0, 31.0, ENCRE);
+        };
+        match &liste {
+            None => vide(t, "Recherche des fichiers…"),
+            Some(l) if l.is_empty() => vide(t, "Aucun fichier G-code sur le Raspberry Pi. Exportez-en un depuis Fusion\u{a0}: il apparaîtra ici tout seul."),
+            Some(l) => {
+                let pages = l.len().div_ceil(PAR_PAGE);
+                self.page_fichiers = self.page_fichiers.min(pages - 1);
+                for (i, x) in l.iter().skip(self.page_fichiers * PAR_PAGE).take(PAR_PAGE).enumerate() {
+                    let q = r(24.0, 92.0 + 78.0 * i as f32, 356.0, 70.0);
+                    let choisi = choix.as_ref().is_some_and(|c| c.0 == x.chemin);
+                    let (oui, tenu) = t.touche(&format!("Fichier {}", i + 1), q, true);
+                    t.aplat(q, if choisi { BLEU } else if tenu { ETEINT } else { BLANC }, 11);
+                    t.ligne(40.0, q.top() + 23.0, GAUCHE, &x.nom, P::Gras, 22.0, if choisi { BLANC } else { ENCRE }, 326.0);
+                    let ou = if x.dossier.is_empty() { String::new() } else { format!(", dans {}", x.dossier) };
+                    t.ligne(40.0, q.top() + 49.0, GAUCHE, &format!("{}{ou}", age(x.date)), P::Moyen, 18.0, if choisi { BLANC } else { GRIS }, 326.0);
+                    if oui {
+                        self.fichiers.choisir(x, &ctx);
+                    }
+                }
+                if pages > 1 {
+                    for (nom, x, d, ok) in [("Récents", 24.0, -1isize, self.page_fichiers > 0), ("Anciens", 244.0, 1, self.page_fichiers + 1 < pages)] {
+                        if t.bouton(nom, r(x, 404.0, 136.0, 52.0), nom, if ok { style(ENCRE, BLANC, 20.0) } else { style(ETEINT, GRIS, 20.0) }, ok) {
+                            self.page_fichiers = (self.page_fichiers as isize + d) as usize;
+                        }
+                    }
+                    t.ligne(202.0, 430.0, CENTRE, &format!("{} sur {pages}", self.page_fichiers + 1), P::Demi, 19.0, GRIS, 80.0);
+                }
+            }
+        }
+        t.aplat(r(396.0, 92.0, 380.0, 364.0), BLEU, 14);
+        let dire = |t: &Toile, texte: &str| {
+            t.texte(416.0, 116.0, 340.0, texte, P::Demi, 24.0, 32.0, BLANC);
+        };
+        let a = match choix {
+            None => return dire(t, "Touchez un fichier pour voir son tracé."),
+            Some((_, None)) => return dire(t, "Lecture du fichier…"),
+            Some((_, Some(Err(x)))) => return dire(t, &x),
+            Some((_, Some(Ok(a)))) => a,
+        };
+        t.ligne(416.0, 120.0, GAUCHE, &a.entree.nom, P::Gras, 25.0, BLANC, 340.0);
+        self.dessiner_contenu(t, f, &a.contenu, r(416.0, 140.0, 340.0, 172.0), 1.0, None);
+        let mm = |v: f32| fr(v as f64, 1).trim_end_matches(",0").to_string();
+        let mut infos = Vec::new();
+        if let Some([x, y]) = a.contenu.etendue() {
+            infos.push(format!("{} × {} mm", mm(x), mm(y)));
+        }
+        if let Some(z) = a.contenu.zmin {
+            infos.push(format!("descend à {} mm", mm((-z).max(0.0) as f32)));
+        }
+        t.ligne(416.0, 330.0, GAUCHE, &infos.join(", "), P::Demi, 21.0, BLANC, 340.0);
+        let deja = e.empreinte == a.empreinte && e.fichier.is_some();
+        let (texte, ok) = if deja { ("Déjà chargé", false) } else if !e.libre() { ("La machine bouge", false) } else { ("Charger", true) };
+        if t.bouton("Charger", r(416.0, 354.0, 340.0, 84.0), texte, eteint(style(BLANC, ENCRE, 30.0), ok), ok) {
+            self.l.charger(a);
+            self.page = Page::Accueil;
+        }
+    }
+
+    // ---------- configurations ----------
 
     fn vue_configs(&mut self, t: &mut Toile, e: &Etat) {
         let compte = |n: usize| format!("{n} changement{}", if n > 1 { "s" } else { "" });

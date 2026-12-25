@@ -4,6 +4,7 @@
 mod configs;
 mod demo;
 mod etat;
+mod fichiers;
 mod gcode;
 mod gsender;
 mod maj;

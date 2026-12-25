@@ -51,6 +51,7 @@ pub struct Etat {
     pub job: Travail,
     pub course: Option<f64>,
     pub fichier: Option<String>,
+    pub empreinte: u64,
     pub contenu: Arc<Fichier>,
     /// Nombre d'étapes de préparation déjà faites, de 0 à 6.
     pub fait: u8,
@@ -127,7 +128,10 @@ impl Etat {
 
     fn charger(&mut self, gcode: Option<&str>, nom: Option<String>) {
         let nom = gcode.filter(|g| !g.is_empty()).and(nom.or(Some("Sans nom".into())));
-        let neuf = nom != self.fichier;
+        let empreinte = gcode.map(gcode::empreinte).unwrap_or_default();
+        // un fichier refait sous le même nom compte aussi comme neuf
+        let neuf = nom != self.fichier || empreinte != self.empreinte;
+        self.empreinte = empreinte;
         self.contenu = Arc::new(gcode.map(gcode::lire).unwrap_or_default());
         self.fichier = nom;
         if neuf && !self.usine() {

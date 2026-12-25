@@ -7,6 +7,7 @@ mod vues;
 
 use crate::configs::{self, Config, Version};
 use crate::etat::{Etat, Reglages};
+use crate::fichiers::Explorateur;
 use crate::gsender::Liaison;
 use crate::maj::{Maj, Suivi, REDEMARRER};
 use crate::reglages::Parametres;
@@ -22,6 +23,7 @@ pub enum Page {
     /// Vrai : pour poser le zéro X et Y.
     Deplacer(bool),
     Configs,
+    Fichiers,
     Telephone,
     Parametres,
 }
@@ -43,6 +45,8 @@ pub struct App {
     page: Page,
     retour: Page,
     configs: VueConfigs,
+    fichiers: Explorateur,
+    page_fichiers: usize,
     pas: f64,
     camera: bool,
     touche: Instant,
@@ -73,6 +77,8 @@ impl App {
             page: Page::Accueil,
             retour: Page::Accueil,
             configs: VueConfigs::default(),
+            fichiers: Explorateur::default(),
+            page_fichiers: 0,
             pas: 1.0,
             camera: false,
             touche: Instant::now(),
@@ -88,6 +94,9 @@ impl App {
     fn aller(&mut self, p: Page) {
         self.retour = self.page;
         self.page = p;
+        if p == Page::Fichiers {
+            (self.fichiers, self.page_fichiers) = Default::default();
+        }
         if p == Page::Configs {
             match configs::versions(&configs::dossier()) {
                 Ok(versions) => self.configs = VueConfigs { versions, ..Default::default() },

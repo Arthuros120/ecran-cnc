@@ -15,6 +15,27 @@ pub struct Fichier {
     pub trajet: Vec<Segment>,
 }
 
+impl Fichier {
+    /// Largeur et profondeur de la zone usinée, en mm.
+    pub fn etendue(&self) -> Option<[f32; 2]> {
+        let (mut a, mut b) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for p in self.trajet.iter().filter(|s| !s.rapide).flat_map(|s| [s.a, s.b]) {
+            for i in 0..2 {
+                a[i] = a[i].min(p[i]);
+                b[i] = b[i].max(p[i]);
+            }
+        }
+        (a[0] <= b[0]).then(|| [b[0] - a[0], b[1] - a[1]])
+    }
+}
+/// Pour reconnaître un même contenu, pas pour la sécurité.
+pub fn empreinte(texte: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    texte.hash(&mut h);
+    h.finish()
+}
+
 const MAX_SEGMENTS: usize = 120_000;
 
 fn mots(ligne: &str) -> Vec<(char, f64)> {
