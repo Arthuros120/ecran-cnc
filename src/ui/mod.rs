@@ -1,6 +1,7 @@
 //! L'application : quel écran montrer, la veille et les mises à jour automatiques.
 
 mod base;
+pub mod bouton;
 mod essai;
 mod vues;
 

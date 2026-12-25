@@ -19,6 +19,9 @@ s = re.sub(r'\s*<!-- ecran-cnc-v2 -->.*?<!-- /ecran-cnc-v2 -->', '', s, flags=re
 r = f'''
   <!-- ecran-cnc-v2 --><windowRules><windowRule identifier="ecran-cnc" serverDecoration="no">
     <action name="MoveToOutput" output="{sortie}"/>
+  </windowRule><windowRule title="Rouvrir*" identifier="ecran-cnc" skipTaskbar="no">
+    <action name="MoveTo" x="552" y="404"/>
+    <action name="ToggleAlwaysOnTop"/>
   </windowRule></windowRules><!-- /ecran-cnc-v2 -->
 '''
 fin = max(s.rfind('</labwc_config>'), s.rfind('</openbox_config>')); assert fin > 0

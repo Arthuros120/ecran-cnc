@@ -167,6 +167,28 @@ pub fn confirmer() {
     }
 }
 
+/// Remplace l'écran par le petit bouton du bureau, sans que lancer.sh le croie arrêté. Ne revient qu'en cas d'échec.
+pub fn quitter() {
+    remplacer("--bouton");
+}
+/// Rouvre l'écran, par lancer.sh s'il est là : il prend alors la dernière version installée.
+pub fn rouvrir() {
+    if racine().is_some() {
+        std::process::exit(REDEMARRER);
+    }
+    remplacer("--kiosque");
+}
+fn remplacer(option: &str) {
+    #[cfg(unix)]
+    if let Ok(moi) = std::env::current_exe() {
+        use std::os::unix::process::CommandExt;
+        let e = std::process::Command::new(moi).arg(option).args(std::env::args().filter(|a| a == "--demo")).exec();
+        eprintln!("Impossible de changer de fenêtre : {e}");
+    }
+    #[cfg(not(unix))]
+    let _ = option;
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

@@ -12,6 +12,7 @@ la connexion de la CNC, ne charge aucun fichier et ne change aucun réglage.
 - **Fonctions rapides** : déplacer, fraise en haut, aller au zéro de la pièce.
 - **Téléphone et tablette** : un QR code ouvre gSender.
 - **Configurations** : versions numérotées des réglages, au format « Import » de gSender.
+- **Quitter vers le bureau** (dans Paramètres) : rend le petit écran au Raspberry Pi ; un bouton « Ouvrir l'écran CNC » y reste pour revenir.
 - **Veille**, **paramètres** et **mises à jour automatiques**.
 
 Les boutons qui font bouger la machine se maintiennent 0,8 s. L'arrêt d'urgence de la machine reste la seule vraie sécurité.

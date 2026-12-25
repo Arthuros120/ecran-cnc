@@ -647,6 +647,13 @@ impl App {
 
     fn vue_parametres(&mut self, t: &mut Toile, e: &Etat) {
         self.entete(t, "Paramètres");
+        if t.bouton("Quitter", r(404.0, 20.0, 236.0, 56.0), "Quitter vers le bureau", style(BLANC, ENCRE, 20.0), !e.usine()) {
+            if !self.confirme {
+                crate::maj::confirmer();
+            }
+            crate::maj::quitter();
+            self.l.etat().dire("Impossible de quitter l’écran.");
+        }
         let avant = self.p.clone();
         let choix = |t: &mut Toile, y: f32, nom: &str, l: &[(&str, bool)]| -> Option<usize> {
             t.ligne(24.0, y + 29.0, GAUCHE, nom, P::Demi, 23.0, ENCRE, 250.0);
