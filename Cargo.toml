@@ -1,0 +1,29 @@
+[package]
+name = "ecran-cnc"
+version = "2.0.0"
+edition = "2021"
+description = "Écran tactile de la CNC, à côté de gSender"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland"] }
+glam = "0.34"
+qrcodegen = "1.8"
+serde_json = "1"
+sha2 = "0.11"
+tungstenite = "0.30"
+ureq = "3"
+
+[features]
+# Pilotage par l'entrée standard, pour les essais automatiques seulement. Jamais dans une version publiée.
+essai = []
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"
+
+[profile.dev]
+opt-level = 1

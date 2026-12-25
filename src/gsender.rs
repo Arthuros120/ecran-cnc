@@ -1,0 +1,326 @@
+//! Liaison avec gSender : client socket.io minimal, comme un écran de plus.
+//! Il n'ouvre et ne ferme jamais le port de la CNC, ne charge aucun fichier et ne change aucun réglage.
+
+use crate::etat::{Etat, Palpage, CALE, DESCENTE};
+use serde_json::{json, Value};
+use std::net::{IpAddr, TcpStream, UdpSocket};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+use tungstenite::protocol::{Role, WebSocketConfig};
+use tungstenite::{client::client_with_config, Message, WebSocket};
+
+#[derive(Clone)]
+pub struct Liaison {
+    etat: Arc<Mutex<Etat>>,
+    adresse: Arc<Mutex<Option<String>>>,
+    vers: Sender<String>,
+    reveil: eframe::egui::Context,
+}
+
+const PORT: u16 = 8000;
+
+/// L'adresse de ce Pi sur le réseau : gSender n'écoute que sur elle. Aucun paquet n'est envoyé.
+pub fn ip_locale() -> Option<IpAddr> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    s.local_addr().ok().map(|a| a.ip()).filter(|i| !i.is_unspecified())
+}
+
+impl Liaison {
+    pub fn ouvrir(fixe: Option<String>, reveil: eframe::egui::Context) -> Self {
+        let (vers, file) = channel();
+        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil };
+        let sortie: Arc<Mutex<Option<WebSocket<TcpStream>>>> = Default::default();
+        let (a, s) = (l.clone(), sortie.clone());
+        thread::spawn(move || a.boucle(fixe, s));
+        thread::spawn(move || ecrire(file, sortie));
+        let b = l.clone();
+        thread::spawn(move || loop {
+            b.chercher_cnc();
+            thread::sleep(Duration::from_secs(2));
+        });
+        let c = l.clone();
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(300));
+            let mut e = c.etat();
+            if e.palpage.is_some() {
+                e.verifier_palpage();
+                drop(e);
+                c.reveil.request_repaint();
+            }
+        });
+        l
+    }
+
+    /// Une fausse CNC, pour essayer l'écran sans machine.
+    pub fn demo(reveil: eframe::egui::Context) -> Self {
+        let (vers, file) = channel();
+        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil };
+        let d = l.clone();
+        thread::spawn(move || crate::demo::tourner(d.etat, file, d.reveil));
+        l
+    }
+
+    pub fn etat(&self) -> MutexGuard<'_, Etat> {
+        self.etat.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    /// « hôte:port » de gSender, s'il a répondu au moins une fois.
+    pub fn adresse(&self) -> Option<String> {
+        self.adresse.lock().unwrap().clone()
+    }
+
+    fn emettre(&self, v: Value) {
+        let _ = self.vers.send(format!("42{v}"));
+    }
+    fn cmd(&self, args: Value) {
+        let port = match &*self.etat() {
+            Etat { lien: true, port: Some(p), .. } => p.clone(),
+            _ => return,
+        };
+        let mut v = vec![json!("command"), json!(port)];
+        v.extend(args.as_array().cloned().unwrap_or_default());
+        self.emettre(Value::Array(v));
+    }
+
+    fn boucle(&self, fixe: Option<String>, sortie: Arc<Mutex<Option<WebSocket<TcpStream>>>>) {
+        loop {
+            let essais: Vec<String> = match &fixe {
+                Some(a) => vec![a.clone()],
+                None => ip_locale().map(|i| i.to_string()).into_iter().chain(["127.0.0.1".into()]).map(|h| format!("{h}:{PORT}")).collect(),
+            };
+            for a in essais {
+                if let Some(ws) = connecter(&a) {
+                    *self.adresse.lock().unwrap() = Some(a);
+                    self.ecouter(ws, &sortie);
+                    *sortie.lock().unwrap() = None;
+                    let mut e = self.etat();
+                    e.lien = false;
+                    e.oublier_machine();
+                    drop(e);
+                    self.reveil.request_repaint();
+                }
+            }
+            thread::sleep(Duration::from_secs(2));
+        }
+    }
+
+    fn ecouter(&self, mut ws: WebSocket<TcpStream>, sortie: &Mutex<Option<WebSocket<TcpStream>>>) {
+        let Ok(copie) = ws.get_ref().try_clone() else { return };
+        *sortie.lock().unwrap() = Some(WebSocket::from_raw_socket(copie, Role::Client, None));
+        // gSender envoie un signe de vie toutes les 25 s ; sans rien pendant 60 s, la liaison est morte.
+        let _ = ws.get_ref().set_read_timeout(Some(Duration::from_secs(60)));
+        while let Ok(m) = ws.read() {
+            let Message::Text(t) = m else { continue };
+            let t = t.as_str();
+            if t == "2" {
+                let _ = self.vers.send("3".into());
+            } else if t.starts_with('0') {
+                let _ = self.vers.send("40".into());
+            } else if t.starts_with("40") {
+                let mut e = self.etat();
+                e.lien = true;
+                e.oublier_machine();
+                drop(e);
+                self.chercher_cnc();
+            } else if t.starts_with("41") {
+                break;
+            } else if let Some(Ok(Value::Array(v))) = t.strip_prefix("42").map(serde_json::from_str) {
+                let Some(nom) = v.first().and_then(Value::as_str) else { continue };
+                let commandes = self.etat().evenement(nom, &v[1..]);
+                for c in commandes {
+                    self.cmd(c);
+                }
+            }
+            // gSender envoie beaucoup de messages : une image tous les 60 ms suffit
+            self.reveil.request_repaint_after(Duration::from_millis(60));
+        }
+    }
+
+    fn chercher_cnc(&self) {
+        let (true, Some(a)) = (self.etat().lien, self.adresse()) else { return };
+        let Some(l) = lire_json(&format!("http://{a}/api/controllers")) else { return };
+        let port = l.as_array().and_then(|l| l.iter().find_map(|c| c["port"].as_str().filter(|p| !p.is_empty())));
+        let mut e = self.etat();
+        if e.port.as_deref() == port || !e.lien {
+            return;
+        }
+        e.oublier_machine();
+        e.port = port.map(Into::into);
+        drop(e);
+        if let Some(p) = port {
+            // rejoint la connexion déjà ouverte, sans rien relancer
+            self.emettre(json!(["addclient", p]));
+            self.emettre(json!(["file:fetch"]));
+        }
+        self.reveil.request_repaint();
+    }
+
+    fn attendre(&self, ms: u64, mut cond: impl FnMut(&Etat) -> bool) -> bool {
+        let fin = Instant::now() + Duration::from_millis(ms);
+        loop {
+            if cond(&self.etat()) {
+                return true;
+            }
+            if Instant::now() > fin {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+    fn a_part(&self, f: impl FnOnce(Liaison) + Send + 'static) {
+        let l = self.clone();
+        thread::spawn(move || {
+            f(l.clone());
+            l.reveil.request_repaint();
+        });
+    }
+    fn verifier(&self, cond: impl Fn(&Etat) -> bool + Send + 'static) {
+        self.a_part(move |l| {
+            if !l.attendre(2500, cond) {
+                l.etat().dire("La CNC n’a pas répondu. Regardez gSender.");
+            }
+        });
+    }
+
+    // ---------- les boutons ----------
+
+    pub fn home(&self) {
+        self.a_part(|l| {
+            let bloquee = matches!(&*l.etat(), Etat { alarme: Some(a), .. } if a != "Homing");
+            if bloquee {
+                l.cmd(json!(["reset"]));
+                thread::sleep(Duration::from_millis(1200));
+            }
+            l.cmd(json!(["homing"]));
+            l.verifier(|e| e.home_en_cours.is_some() || e.home || e.mach == "Alarm");
+        });
+    }
+    pub fn jog(&self, axe: char, distance: f64) {
+        let mut e = self.etat();
+        if e.usine() || !["Idle", "Jog"].contains(&e.mach.as_str()) {
+            return e.dire("La machine est occupée.");
+        }
+        drop(e);
+        let f = if axe == 'Z' { 100 } else { 1000 };
+        self.cmd(json!(["gcode", format!("$J=G21G91{axe}{distance}F{f}")]));
+    }
+    pub fn jog_stop(&self) {
+        self.cmd(json!(["jog:cancel"]));
+    }
+    pub fn zero_xy(&self) {
+        if self.etat().libre() {
+            self.cmd(json!(["gcode", "G10 L20 P0 X0 Y0"]));
+            let mut e = self.etat();
+            e.fait = e.fait.max(3);
+        }
+    }
+    pub fn palper(&self) {
+        let mut e = self.etat();
+        if !e.libre() || e.contact || e.essai_contact < 2 {
+            return;
+        }
+        let z = e.mpos[2];
+        let d = match e.course {
+            Some(c) if z <= 0.0 => DESCENTE.min(c + z - 0.5),
+            _ => DESCENTE,
+        };
+        if d < 2.0 {
+            return e.dire("La fraise est déjà trop bas : pas assez de course pour palper.");
+        }
+        e.palpage = Some(Palpage { lance_ici: true, ..Default::default() });
+        drop(e);
+        self.cmd(json!(["gcode", ["G21 G91", format!("G38.2 Z-{d:.2} F100"), "G0 Z2", "G38.2 Z-3 F40", "G4 P0.15", format!("G10 L20 P0 Z{CALE}"), "G0 Z10", "G90"]]));
+    }
+    /// Seulement après un Home : sans lui, la CNC ne sait pas où est le haut et taperait la butée.
+    pub fn fraise_en_haut(&self) {
+        let ok = { let e = self.etat(); e.libre() && e.home };
+        if ok {
+            self.cmd(json!(["gcode", ["G21 G90", "G53 G0 Z-1"]]));
+        }
+    }
+    /// Monte d'abord, puis va au-dessus du zéro X et Y de la pièce.
+    pub fn aller_au_zero(&self) {
+        let ok = { let e = self.etat(); e.libre() && e.home };
+        if ok {
+            self.cmd(json!(["gcode", ["G21 G90", "G53 G0 Z-1", "G0 X0 Y0"]]));
+        }
+    }
+    pub fn demarrer(&self) {
+        let ok = self.etat().empechement().is_none();
+        if ok {
+            self.cmd(json!(["gcode:start"]));
+            self.verifier(|e| e.flux == "running");
+        }
+    }
+    pub fn pause(&self) {
+        self.cmd(json!(["gcode:pause"]));
+        self.verifier(|e| e.flux == "paused" || e.flux == "idle");
+    }
+    pub fn reprendre(&self) {
+        self.cmd(json!(["gcode:resume"]));
+    }
+    pub fn continuer(&self) {
+        self.cmd(json!(["cyclestart"]));
+    }
+    pub fn stop(&self) {
+        let mut e = self.etat();
+        if std::mem::replace(&mut e.stop_en_cours, true) {
+            return;
+        }
+        let en_marche = e.mach == "Run";
+        drop(e);
+        self.a_part(move |l| {
+            // On freine d'abord jusqu'à l'arrêt complet : couper en plein mouvement ferait perdre la position.
+            if en_marche {
+                l.cmd(json!(["gcode:pause"]));
+                let mut calme = 0;
+                l.attendre(5000, |e| {
+                    let repos = e.mach == "Idle";
+                    calme = if repos || (e.mach == "Hold" && e.sous == 0) { calme + 1 } else { 0 };
+                    calme > if repos { 12 } else { 1 }
+                });
+            }
+            l.cmd(json!(["gcode:stop", {"force": true}]));
+            let ok = l.attendre(3000, |e| e.flux == "idle");
+            let mut e = l.etat();
+            if !ok {
+                e.dire("La CNC n’a pas répondu. Utilisez l’arrêt d’urgence.");
+            }
+            e.stop_en_cours = false;
+        });
+    }
+    pub fn couper(&self) {
+        self.cmd(json!(["reset"]));
+        let mut e = self.etat();
+        e.palpage = None;
+        e.home_en_cours = None;
+        e.home = false;
+        e.fait = 0;
+        e.arret = true;
+    }
+}
+
+fn connecter(a: &str) -> Option<WebSocket<TcpStream>> {
+    let cible = std::net::ToSocketAddrs::to_socket_addrs(a).ok()?.next()?;
+    let s = TcpStream::connect_timeout(&cible, Duration::from_secs(2)).ok()?;
+    let _ = s.set_nodelay(true);
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let c = WebSocketConfig::default().max_message_size(None).max_frame_size(None);
+    client_with_config(format!("ws://{a}/socket.io/?EIO=4&transport=websocket"), s, Some(c)).ok().map(|x| x.0)
+}
+
+/// La seconde moitié de la liaison : elle seule écrit, l'autre seule lit.
+fn ecrire(file: Receiver<String>, sortie: Arc<Mutex<Option<WebSocket<TcpStream>>>>) {
+    for t in file {
+        if let Some(ws) = &mut *sortie.lock().unwrap() {
+            let _ = ws.send(Message::text(t));
+        }
+    }
+}
+
+fn lire_json(url: &str) -> Option<Value> {
+    let a = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(4))).proxy(None).build().new_agent();
+    serde_json::from_str(&a.get(url).call().ok()?.body_mut().read_to_string().ok()?).ok()
+}
