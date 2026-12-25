@@ -17,7 +17,7 @@ la connexion de la CNC et ne change aucun réglage, sauf une limite de course me
 - **Téléphone et tablette** : un QR code ouvre gSender.
 - **Configurations** : versions numérotées des réglages, au format « Import » de gSender.
 - **Quitter vers le bureau** (dans Paramètres) : rend le petit écran au Raspberry Pi ; un bouton « Ouvrir l'écran CNC » y reste pour revenir.
-- **Écran de démarrage** : une fraise taille le nom de l'atelier. Il se lit dans `~/.config/ecran-cnc/enseigne.txt` : première ligne en grand, deuxième en dessous.
+- **Écran de démarrage** : une fraise taille l'enseigne « Hamelin Engineering ». Un appui le passe.
 - **Veille**, **paramètres** et **mises à jour automatiques**.
 
 Les boutons qui font bouger la machine se maintiennent 0,8 s. L'arrêt d'urgence de la machine reste la seule vraie sécurité.
@@ -43,7 +43,7 @@ et `dossiers` (liste des dossiers où chercher les G-code, à la place du dossie
 
 ## Publier une version
 
-Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.3.0` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.3.0`.
+Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.3.1` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.3.1`.
 GitHub compile pour le Pi et publie. L'écran cherche toutes les 6 heures ; il installe pendant la veille,
 jamais pendant un usinage ou une préparation. Il vérifie l'empreinte SHA-256 donnée par GitHub, lance la nouvelle version,
 et revient tout seul à la précédente si elle ne s'affiche pas. Seules ces deux versions restent sur la carte.

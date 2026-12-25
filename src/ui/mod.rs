@@ -96,7 +96,7 @@ impl App {
             confirme: false,
             kiosque,
             avant_usinage: false,
-            enseigne: enseigne::Enseigne::lire(),
+            enseigne: enseigne::Enseigne::neuve(),
         }
     }
 

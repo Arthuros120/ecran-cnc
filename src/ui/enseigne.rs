@@ -1,5 +1,4 @@
 //! L'écran de démarrage : une fraise taille l'enseigne, puis une cote de dessin industriel la souligne.
-//! Le texte se lit dans enseigne.txt, à côté des paramètres : première ligne en grand, deuxième dans la cote.
 
 use super::base::*;
 use super::{App, CENTRE};
@@ -15,27 +14,17 @@ const SOL: f32 = 272.0;
 const ACIER: Color32 = Color32::from_rgb(0xC3, 0xCE, 0xD9);
 const ACIER_SOMBRE: Color32 = Color32::from_rgb(0x6B, 0x78, 0x85);
 
+const GRAND: &str = "HAMELIN";
+const PETIT: &str = "Engineering";
+
 pub struct Enseigne {
-    grand: String,
-    petit: String,
     debut: Option<Instant>,
 }
 
 impl Enseigne {
     /// `None` dans les essais automatiques, sauf s'ils demandent l'écran de démarrage.
-    pub fn lire() -> Option<Self> {
-        if cfg!(feature = "essai") && std::env::var_os("ENSEIGNE").is_none() {
-            return None;
-        }
-        let t = std::fs::read_to_string(crate::reglages::chemin().with_file_name("enseigne.txt")).unwrap_or_default();
-        Some(Self::depuis(&t))
-    }
-    fn depuis(t: &str) -> Self {
-        let mut l = t.trim_start_matches('\u{feff}').lines().map(|l| l.trim().chars().filter(|c| !c.is_control()).take(40).collect::<String>()).filter(|l| !l.is_empty());
-        match l.next() {
-            Some(grand) => Enseigne { grand, petit: l.next().unwrap_or_default(), debut: None },
-            None => Enseigne { grand: "CNC".into(), petit: "Atelier".into(), debut: None },
-        }
+    pub fn neuve() -> Option<Self> {
+        (!cfg!(feature = "essai") || std::env::var_os("ENSEIGNE").is_some()).then_some(Enseigne { debut: None })
     }
 }
 
@@ -66,10 +55,10 @@ impl App {
 
         // le nom, aussi grand que possible
         let large = |n: &str, p: P, taille: f32| t.ui.painter().layout_no_wrap(n.into(), police(p, taille), BLANC).size().x;
-        let taille = (190.0 * 640.0 / large(&s.grand, P::EtroitGras, 190.0).max(1.0)).clamp(40.0, 190.0);
-        let l = large(&s.grand, P::EtroitGras, taille);
+        let taille = (190.0 * 640.0 / large(GRAND, P::EtroitGras, 190.0).max(1.0)).clamp(40.0, 190.0);
+        let l = large(GRAND, P::EtroitGras, taille);
         let (a, b) = (400.0 - l / 2.0, 400.0 + l / 2.0);
-        let g = t.ui.painter().layout_no_wrap(s.grand.clone(), police(P::EtroitGras, taille), BLANC);
+        let g = t.ui.painter().layout_no_wrap(GRAND.into(), police(P::EtroitGras, taille), BLANC);
         // la ligne de base de Barlow est à 1 em du haut de la ligne
         let haut = SOL - g.rows.first().and_then(|r| r.glyphs.first()).map_or(taille, |g| g.pos.y);
         let x = a - 30.0 + (l + 60.0) * doux(h / TAILLE_S);
@@ -90,8 +79,8 @@ impl App {
         if k > 0.0 {
             let y = SOL + 74.0;
             let voile = |c: Color32| c.gamma_multiply(k);
-            let vide = if s.petit.is_empty() { 0.0 } else { large(&s.petit, P::Demi, 42.0) / 2.0 + 22.0 };
-            t.ligne(400.0, y, CENTRE, &s.petit, P::Demi, 42.0, voile(BLANC), 720.0);
+            let vide = large(PETIT, P::Demi, 42.0) / 2.0 + 22.0;
+            t.ligne(400.0, y, CENTRE, PETIT, P::Demi, 42.0, voile(BLANC), 720.0);
             let demi = l / 2.0;
             for sens in [-1.0, 1.0] {
                 let trait_ = Stroke::new(2.0, JAUNE);
@@ -144,17 +133,5 @@ fn copeaux(t: &Toile, x: f32, h: f32, a: f32, b: f32) {
         let p = pos2(x - 18.0 + vx * vie, SOL - 8.0 - (70.0 + 12.0 * n) * vie + 150.0 * vie * vie);
         let (s, c) = (h * 9.0 + n).sin_cos();
         t.forme(Shape::line_segment([p - vec2(c, s) * 4.5, p + vec2(c, s) * 4.5], Stroke::new(3.0, JAUNE.gamma_multiply(1.0 - vie * vie))));
-    }
-}
-
-#[cfg(test)]
-mod essais {
-    use super::*;
-    #[test]
-    fn texte_de_l_enseigne() {
-        let e = Enseigne::depuis("\u{feff}  ATELIER \r\n\r\nMécanique\r\nignoré");
-        assert_eq!((e.grand.as_str(), e.petit.as_str()), ("ATELIER", "Mécanique"));
-        assert_eq!(Enseigne::depuis("SEUL").petit, "");
-        assert_eq!(Enseigne::depuis(" \n").grand, "CNC");
     }
 }
