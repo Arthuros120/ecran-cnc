@@ -199,6 +199,14 @@ impl Etat {
             "workflow:state" => self.travail(arg(0).as_str().unwrap_or("idle")),
             "error" => {
                 let e = arg(0);
+                let vraie_alarme = e["type"] == "ALARM" && texte(&e["code"]).is_some_and(|c| c.parse::<u32>().is_ok());
+                if self.home_en_cours.is_some() && (vraie_alarme || (e.is_object() && e["type"] != "ALARM")) {
+                    // Home interrompu ou refusé : la machine reste à considérer en alarme
+                    self.home_en_cours = None;
+                    self.home = false;
+                    self.mach = "Alarm".into();
+                    self.alarme = texte(&e["code"]).filter(|_| vraie_alarme).or(Some("?".into()));
+                }
                 if e.is_object() && e["type"] != "ALARM" {
                     let code = texte(&e["code"]).unwrap_or_default();
                     if code == "15" {
@@ -218,7 +226,12 @@ impl Etat {
     }
 
     fn machine(&mut self, st: &Value) {
-        let avant = std::mem::replace(&mut self.mach, st["activeState"].as_str().unwrap_or("").into());
+        let nouveau = st["activeState"].as_str().unwrap_or("");
+        // Home lancé depuis une alarme : gSender répète parfois l'ancien état juste après le départ.
+        // Une vraie alarme passe d'abord par « error », qui efface `home_en_cours`.
+        let perime = nouveau == "Alarm" && self.home_en_cours.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+        let nouveau = if perime { "Home" } else { nouveau };
+        let avant = std::mem::replace(&mut self.mach, nouveau.into());
         self.sous = num(&st["subState"]) as i64;
         self.mpos = axes(&st["mpos"]).unwrap_or(self.mpos);
         self.wpos = axes(&st["wpos"]).unwrap_or(self.wpos);
@@ -405,5 +418,35 @@ mod essais {
     fn nombres() {
         assert_eq!(fr(-0.04, 1), "0,0");
         assert_eq!(fr(-1.25, 2), "\u{2212}1,25");
+    }
+
+    /// Séquence relevée sur gSender : un vieil état « Alarm » arrive juste après le départ du Home.
+    #[test]
+    fn home_depuis_une_alarme() {
+        let etat = |e: &mut Etat, st: &str, code: Value| e.evenement("controller:state", &[json!("Grbl"), json!({"status": {"activeState": st, "alarmCode": code}})]);
+        let depart = |e: &mut Etat| {
+            etat(e, "Alarm", json!(1));
+            etat(e, "Home", json!(1));
+            e.evenement("error", &[json!({"type": "ALARM", "code": "Homing"})]);
+            etat(e, "Alarm", json!("Homing"));
+            assert!(e.mach == "Home" && e.alarme.is_none() && !e.home);
+            e.home_en_cours = Instant::now().checked_sub(Duration::from_secs(1));
+        };
+        let mut e = Etat::default();
+        depart(&mut e);
+        e.evenement("serialport:read", &[json!("ok")]);
+        assert!(e.home && e.fait == 1);
+        // une vraie alarme pendant le Home l'annule
+        let mut e = Etat::default();
+        depart(&mut e);
+        e.evenement("error", &[json!({"type": "ALARM", "code": 9})]);
+        etat(&mut e, "Alarm", json!(9));
+        e.evenement("serialport:read", &[json!("ok")]);
+        assert!(!e.home && e.alarme.as_deref() == Some("9"));
+        // un Home refusé ne laisse pas l'écran sur « Home en cours »
+        let mut e = Etat::default();
+        depart(&mut e);
+        e.evenement("error", &[json!({"type": "ERROR", "code": 5})]);
+        assert!(!e.home && e.home_en_cours.is_none() && e.alarme.is_some());
     }
 }
