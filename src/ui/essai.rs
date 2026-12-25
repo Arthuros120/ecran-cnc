@@ -1,5 +1,5 @@
 //! Pilotage par l'entrée standard pour les essais automatiques. Sans la fonction `essai`, tout est vide.
-//! Commandes : `tap <bouton>`, `tenir <bouton> <ms>`. Sortie : `titre <texte>`, `ok`, `absent`.
+//! Commandes : `liste`, `tap <bouton>`, `tenir <bouton> <ms>`. Sortie : `titre <texte>`, `ok`, `absent`.
 
 #[cfg(not(feature = "essai"))]
 mod vide {
@@ -45,6 +45,13 @@ mod plein {
         std::thread::spawn(move || {
             for l in std::io::stdin().lines().map_while(Result::ok) {
                 let (quoi, reste) = l.split_once(' ').unwrap_or((&l, ""));
+                if quoi == "liste" {
+                    let recent = Instant::now() - Duration::from_millis(5500);
+                    let b = BOUTONS.lock().unwrap();
+                    let b: Vec<_> = b.iter().flatten().filter(|b| b.1 .2 > recent).map(|(n, (r, actif, t))| serde_json::json!([n, r.min.x, r.min.y, r.width(), r.height(), actif, t.elapsed().as_millis() as u64])).collect();
+                    println!("liste {}", serde_json::json!(b));
+                    continue;
+                }
                 let (id, ms) = match quoi {
                     "tenir" => reste.rsplit_once(' ').map_or((reste, 950), |(a, b)| (a, b.parse().unwrap_or(950))),
                     _ => (reste, 60),
