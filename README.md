@@ -36,7 +36,7 @@ sh installation/installer.sh ecran-cnc-linux-aarch64 DSI-1
 
 ## Publier une version
 
-Changer `version` dans `Cargo.toml`, pousser, puis `git tag v2.0.1 && git push origin v2.0.1`.
+Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.0.1` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.0.1`.
 GitHub compile pour le Pi et publie. L'écran cherche toutes les 6 heures ; il installe pendant la veille,
 jamais pendant un usinage ou une préparation. Il vérifie l'empreinte SHA-256 donnée par GitHub, lance la nouvelle version,
 et revient tout seul à la précédente si elle ne s'affiche pas.

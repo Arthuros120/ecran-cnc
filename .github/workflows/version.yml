@@ -36,4 +36,6 @@ jobs:
         run: |
           test "v$(./ecran-cnc-linux-aarch64 --version)" = "$GITHUB_REF_NAME"
           tar czf installation.tar.gz installation
-          gh release create "$GITHUB_REF_NAME" ecran-cnc-linux-aarch64 installation.tar.gz --verify-tag --generate-notes
+          # la version existe déjà quand elle est créée depuis la page « Releases » de GitHub
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          gh release upload "$GITHUB_REF_NAME" ecran-cnc-linux-aarch64 installation.tar.gz --clobber
