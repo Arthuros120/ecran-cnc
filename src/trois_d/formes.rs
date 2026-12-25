@@ -84,27 +84,6 @@ pub fn cylindre(bas: f32, haut: f32, h: f32) -> Forme {
 pub fn cone(r: f32, h: f32) -> Forme {
     tour(&[(0.0, -h / 2.0), (r, -h / 2.0), (0.0, h / 2.0)].map(Vec2::from), 28)
 }
-/// Écrou à six pans.
-pub fn ecrou(bas: f32, haut: f32, h: f32) -> Forme {
-    let mut f = Forme::default();
-    let y = h / 2.0;
-    let coin = |i: usize, r: f32, y: f32| {
-        let (s, c) = (i as f32 / 6.0 * TAU).sin_cos();
-        Vec3::new(r * c, y, r * s)
-    };
-    for i in 0..6 {
-        let q = [coin(i, bas, -y), coin(i, haut, y), coin(i + 1, haut, y), coin(i + 1, bas, -y)];
-        let n = (q[1] - q[0]).cross(q[2] - q[0]).normalize();
-        let k = q.map(|p| f.point(p, n));
-        f.carre(k[0], k[1], k[2], k[3]);
-        for (r, y, s) in [(haut, y, 1.0), (bas, -y, -1.0)] {
-            let n = Vec3::Y * s;
-            let k = [f.point(Vec3::Y * y, n), f.point(coin(i, r, y), n), f.point(coin(i + 1, r, y), n)];
-            f.faces.extend(k);
-        }
-    }
-    f
-}
 /// Tore autour de Y.
 pub fn tore(grand: f32, petit: f32) -> Forme {
     balayage(&(0..=48).map(|i| { let (s, c) = (i as f32 / 48.0 * TAU).sin_cos(); Vec3::new(grand * c, 0.0, grand * s) }).collect::<Vec<_>>(), petit)
@@ -187,5 +166,20 @@ pub fn sol(t: f32) -> Forme {
     let mut f = Forme::default();
     let k = [(-t, -t), (-t, t), (t, t), (t, -t)].map(|(x, z)| f.point(Vec3::new(x, 0.0, z), Vec3::Y));
     f.carre(k[0], k[1], k[2], k[3]);
+    f
+}
+/// Pastilles posées à plat aux points (x, z), à la hauteur `y` : des trous vus de dessus, en un seul dessin.
+pub fn pastilles(points: impl Iterator<Item = (f32, f32)>, r: f32, y: f32) -> Forme {
+    let mut f = Forme::default();
+    for (x, z) in points {
+        let c = f.point(Vec3::new(x, y, z), Vec3::Y);
+        for i in 0..=16 {
+            let (s, k) = (i as f32 / 16.0 * TAU).sin_cos();
+            f.point(Vec3::new(x + r * k, y, z + r * s), Vec3::Y);
+        }
+        for i in 1..=16 {
+            f.faces.extend([c, c + i + 1, c + i]);
+        }
+    }
     f
 }

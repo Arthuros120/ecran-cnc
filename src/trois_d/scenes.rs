@@ -1,6 +1,7 @@
 //! La CNC, et une petite scène animée par étape de la préparation.
 
 use super::formes::{self as f, Forme};
+use super::modele::{self, Groupe};
 use glam::{Mat4, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -47,6 +48,8 @@ pub enum Motif {
     /// Flèches et repères : couleur pleine, sans lumière ni ombre portée.
     Plat = 3,
     Sol = 4,
+    /// Filets d'une vis-mère.
+    Filet = 5,
 }
 #[derive(Clone, Copy)]
 pub struct Matiere {
@@ -62,13 +65,25 @@ use Motif::*;
 const NOIR: Matiere = m(0x262B31, 0.35, 0.42, Uni);
 const ALU: Matiere = m(0xC9CED3, 0.9, 0.34, Brosse);
 const ACIER: Matiere = m(0xE4E8EC, 1.0, 0.16, Uni);
-const OR: Matiere = m(0xD9962B, 0.8, 0.3, Brosse);
-const MOTEUR: Matiere = m(0x16191D, 0.2, 0.5, Uni);
 const BOIS: Matiere = m(0xC98F4E, 0.0, 0.7, Bois);
 const JAUNE: Matiere = m(0xFFB81C, 0.2, 0.32, Uni);
 const ROUGE: Matiere = m(0xD8262F, 0.0, 0.35, Uni);
 const SOMBRE: Matiere = m(0x3A4148, 0.6, 0.4, Uni);
 const CARBURE: Matiere = m(0xB9C0C8, 0.95, 0.22, Uni);
+/// Les matières du modèle, dans l'ordre de `outils/cuire_modele.py`. Teintes relevées sur la machine.
+const MODELE: [Matiere; 11] = [
+    m(0xCB7A33, 0.8, 0.34, Uni), // aluminium anodisé cuivre
+    ALU,
+    ACIER,
+    m(0x1E2125, 0.1, 0.55, Uni), // plastique noir
+    m(0xA4A9AE, 0.95, 0.3, Filet),
+    m(0x17191C, 0.3, 0.3, Uni), // moteurs et broche
+    JAUNE,
+    ROUGE,
+    m(0xF1F1EC, 0.0, 0.5, Uni),
+    m(0x39444E, 0.3, 0.12, Uni), // afficheur
+    m(0xC2954C, 0.8, 0.3, Uni),  // fraise
+];
 const PLAT: Matiere = m(0xFFB81C, 0.0, 1.0, Plat);
 const BLANC: Matiere = m(0xFFFFFF, 0.0, 1.0, Plat);
 
@@ -93,7 +108,7 @@ pub struct Scene {
     /// Demi-largeur couverte par l'ombre.
     pub etendue: f32,
     n: Noms,
-    clip: Clip,
+    pub clip: Clip,
 }
 /// Les pièces mobiles, selon la scène.
 #[derive(Default)]
@@ -165,6 +180,12 @@ impl Scene {
         self.pose(g, f::cone(r * 2.7, r * 5.0), mat, t(0.0, l - r * 2.5, 0.0));
         g
     }
+    /// Les mailles d'un groupe du modèle de la vraie machine.
+    fn mailles(&mut self, p: Noeud, groupe: Groupe, garder: impl Fn(usize) -> bool) {
+        for m in modele::lire().filter(|m| m.groupe == groupe && garder(m.matiere)) {
+            self.pose(p, m.forme, MODELE[m.matiere], Mat4::IDENTITY);
+        }
+    }
     fn broche(&mut self, p: Noeud, m: Mat4) -> Noeud {
         // origine : dessous de l'écrou
         let g = self.groupe(p, m);
@@ -172,83 +193,38 @@ impl Scene {
         self.pose(fr, f::fraise(3.0, 20.0, 1.35), CARBURE, Mat4::IDENTITY);
         self.cyl(fr, 3.0, 24.0, CARBURE, 0.0, 32.0, 0.0, 'y');
         self.n.fraise = fr;
-        self.pose(g, f::ecrou(8.5, 10.0, 14.0), ACIER, t(0.0, 7.0, 0.0));
-        self.pose(g, f::cylindre(9.5, 10.0, 3.0), ACIER, t(0.0, 1.5, 0.0));
-        self.cyl(g, 8.0, 8.0, ACIER, 0.0, 18.0, 0.0, 'y');
-        self.cyl(g, 26.0, 6.0, SOMBRE, 0.0, 24.0, 0.0, 'y');
-        self.cyl(g, 26.0, 78.0, MOTEUR, 0.0, 66.0, 0.0, 'y');
-        self.cyl(g, 26.4, 5.0, ALU, 0.0, 34.0, 0.0, 'y');
-        self.cyl(g, 26.4, 4.0, ALU, 0.0, 98.0, 0.0, 'y');
-        self.cyl(g, 20.0, 8.0, NOIR, 0.0, 108.0, 0.0, 'y');
-        for i in 0..10 {
-            let a = i as f32 / 10.0 * TAU;
-            self.pose(g, f::boite(3.0, 20.0, 1.5, 0.5), NOIR, t(26.0 * a.cos(), 82.0, 26.0 * a.sin()) * Mat4::from_rotation_y(FRAC_PI_2 - a));
-        }
+        let c = self.groupe(g, t(0.0, -modele::ECROU, -modele::AXE));
+        self.mailles(c, Groupe::Tour, |m| m != modele::FRAISE);
+        self.mailles(c, Groupe::Z, |_| true);
         g
     }
-    fn nema(&mut self, p: Noeud, x: f32, y: f32, z: f32, axe: char) {
-        let g = self.groupe(p, t(x, y, z) * selon(axe));
-        self.boite(g, 42.0, 38.0, 42.0, MOTEUR, 0.0, 0.0, 0.0, 4.0);
-        self.boite(g, 42.4, 7.0, 42.4, ALU, 0.0, -19.0, 0.0, 3.0);
-        self.boite(g, 42.4, 7.0, 42.4, ALU, 0.0, 19.0, 0.0, 3.0);
-    }
+    /// Plateau de la machine : une plaque d'aluminium percée de trous M6.
     fn plateau(&mut self, p: Noeud, y: f32) {
-        self.boite(p, 300.0, 14.0, 190.0, ALU, 0.0, y - 7.0, 0.0, 2.0);
-        for i in 0..7 {
-            self.boite(p, 6.0, 1.2, 190.4, SOMBRE, -150.0 + (i as f32 + 0.5) * 300.0 / 7.0, y + 0.1, 0.0, 0.3);
-        }
+        self.boite(p, 298.0, 9.0, 172.0, ALU, 0.0, y - 4.5, 0.0, 1.5);
+        let trous = (0..30).map(|i| (-135.0 + 54.0 * (i % 6) as f32, -70.0 + 35.0 * (i / 6) as f32));
+        self.pose(p, f::pastilles(trous, 3.0, y + 0.05), SOMBRE, Mat4::IDENTITY);
     }
-    /// 422 x 414 x 350 mm
+    /// La machine réelle : voir `modele.rs`.
     fn machine(&mut self) {
-        let g = 0;
-        for s in [-1.0, 1.0] {
-            self.boite(g, 400.0, 40.0, 20.0, NOIR, 0.0, 24.0, 185.0 * s, 2.0);
-            self.boite(g, 20.0, 40.0, 390.0, NOIR, 190.0 * s, 24.0, 0.0, 2.0);
-            self.cyl(g, 6.0, 370.0, ACIER, 70.0 * s, 42.0, 0.0, 'z');
-            for q in [-1.0, 1.0] {
-                self.cyl(g, 14.0, 8.0, MOTEUR, 180.0 * s, 0.0, 180.0 * q, 'y');
-            }
-            self.boite(g, 16.0, 270.0, 86.0, NOIR, 203.0 * s, 165.0, -52.0, 5.0);
-            self.boite(g, 17.0, 190.0, 8.0, OR, 203.0 * s, 170.0, -6.0, 2.0);
+        let table = self.groupe(0, Mat4::IDENTITY);
+        let x = self.groupe(0, Mat4::IDENTITY);
+        let z = self.groupe(x, Mat4::IDENTITY);
+        // tourne sur l'axe de la broche
+        let b = self.groupe(z, t(0.0, 0.0, modele::AXE));
+        let tour = self.groupe(b, t(0.0, 0.0, -modele::AXE));
+        for (n, g) in [(0, Groupe::Fixe), (table, Groupe::Table), (x, Groupe::X), (z, Groupe::Z), (tour, Groupe::Tour)] {
+            self.mailles(n, g, |_| true);
         }
-        self.cyl(g, 4.0, 370.0, ALU, 0.0, 38.0, 0.0, 'z');
-        self.nema(g, 0.0, 38.0, -212.0, 'z');
-        let table = self.groupe(g, Mat4::IDENTITY);
-        self.plateau(table, 69.0);
-        for x in [-70.0, 70.0] {
-            for z in [-60.0, 60.0] {
-                self.boite(table, 34.0, 20.0, 34.0, NOIR, x, 46.0, z, 2.0);
-            }
-        }
-        self.boite(g, 392.0, 64.0, 22.0, NOIR, 0.0, 242.0, -78.0, 3.0);
-        for y in [262.0, 222.0] {
-            self.boite(g, 386.0, 9.0, 10.0, ACIER, 0.0, y, -62.0, 1.0);
-        }
-        self.cyl(g, 4.0, 390.0, ALU, 0.0, 242.0, -60.0, 'x');
-        self.nema(g, 235.0, 242.0, -60.0, 'x');
-        let x = self.groupe(g, Mat4::IDENTITY);
-        self.boite(x, 82.0, 96.0, 18.0, OR, 0.0, 242.0, -46.0, 4.0);
-        for s in [-1.0, 1.0] {
-            self.cyl(x, 5.0, 150.0, ACIER, s * 28.0, 262.0, -28.0, 'y');
-        }
-        self.cyl(x, 4.0, 150.0, ALU, 0.0, 262.0, -28.0, 'y');
-        self.boite(x, 82.0, 12.0, 34.0, OR, 0.0, 340.0, -32.0, 3.0);
-        self.boite(x, 82.0, 12.0, 34.0, OR, 0.0, 186.0, -32.0, 3.0);
-        self.nema(x, 0.0, 366.0, -30.0, 'y');
-        let z = self.groupe(x, t(0.0, 250.0, 0.0));
-        self.boite(z, 74.0, 54.0, 20.0, OR, 0.0, 0.0, -14.0, 4.0);
-        self.boite(z, 70.0, 44.0, 40.0, NOIR, 0.0, 0.0, 16.0, 6.0);
-        let b = self.broche(z, t(0.0, -62.0, 22.0));
-        self.cyl(g, 16.0, 8.0, JAUNE, 160.0, 48.0, 192.0, 'z');
-        self.cyl(g, 13.0, 12.0, ROUGE, 160.0, 48.0, 203.0, 'z');
-        self.pose(g, f::sol(700.0), m(0, 0.0, 1.0, Sol), t(0.0, -4.0, 0.0));
+        self.pose(0, f::sol(700.0), m(0, 0.0, 1.0, Sol), t(0.0, -4.0, 0.0));
         (self.n.x, self.n.z, self.n.table, self.n.broche) = (x, z, table, b);
     }
     /// Position 0 à 1 sur chaque axe : X vers la droite, Y vers le fond, Z vers le haut.
     pub fn placer(&mut self, p: [f32; 3]) {
-        self.mettre(self.n.x, t(-120.0 + 240.0 * p[0], 0.0, 0.0));
-        self.mettre(self.n.table, t(0.0, 0.0, -45.0 + 90.0 * p[1]));
-        self.mettre(self.n.z, t(0.0, 205.0 + 52.0 * p[2], 0.0));
+        let [x, y, z] = modele::COURSES;
+        let a = |c: [f32; 2], p: f32| c[0] + (c[1] - c[0]) * p;
+        self.mettre(self.n.x, t(a(x, p[0]), 0.0, 0.0));
+        self.mettre(self.n.table, t(0.0, 0.0, a(y, p[1])));
+        self.mettre(self.n.z, t(0.0, a(z, p[2]), 0.0));
     }
     fn pince(&mut self, p: Noeud, m: Mat4) -> Noeud {
         let g = self.groupe(p, m);
@@ -276,7 +252,7 @@ impl Scene {
         };
         match clip {
             Clip::Machine | Clip::Home => {
-                let mut s = Scene::vide(clip, [600.0, 540.0, 930.0], [2.0, 182.0, 0.0], [420.0, 620.0, 420.0], 430.0);
+                let mut s = Scene::vide(clip, [655.0, 485.0, 930.0], [36.0, 134.0, -6.0], [420.0, 620.0, 420.0], 430.0);
                 s.machine();
                 if clip == Clip::Home {
                     let a = s.fleche(70.0, 6.0, PLAT);
@@ -368,11 +344,11 @@ impl Scene {
                 let (z, x, r) = (lis(0.05, 0.35, k), lis(0.4, 0.75, k), 1.0 - lis(0.93, 1.0, k));
                 let px = 0.79 * (1.0 - x * r);
                 self.placer([px, 0.05 + 0.95 * x * r, z * r]);
-                let ax = -120.0 + 240.0 * px;
+                let ax = -147.5 + 295.0 * px;
                 self.voir(a[0], k < 0.38);
-                self.mettre(a[0], t(ax + 72.0, 190.0, 30.0));
+                self.mettre(a[0], t(ax + 62.0, 150.0, 40.0));
                 self.voir(a[1], k > 0.38 && k < 0.8);
-                self.mettre(a[1], t(ax - 52.0, 200.0, 30.0) * Mat4::from_rotation_z(FRAC_PI_2));
+                self.mettre(a[1], t(ax - 52.0, 190.0, 40.0) * Mat4::from_rotation_z(FRAC_PI_2));
             }
             Clip::Piece => {
                 let r = lis(0.95, 1.0, k);

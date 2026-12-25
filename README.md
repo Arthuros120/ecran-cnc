@@ -49,6 +49,7 @@ et revient tout seul à la précédente si elle ne s'affiche pas.
 | `src/gsender.rs` | liaison socket.io et commandes |
 | `src/ui/` | les écrans |
 | `src/trois_d/` | formes, scènes et rendu 3D |
+| `outils/cuire_modele.py` | fabrique `src/trois_d/cnc.bin`, le modèle 3D de la machine, depuis l’export de la CAO |
 | `src/maj.rs`, `installation/lancer.sh` | mises à jour et retour en arrière |
 
 Police Barlow : licence OFL, voir `polices/OFL.txt`.

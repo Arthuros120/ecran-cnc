@@ -2,6 +2,7 @@
 //! Tout passe par le processeur graphique du Pi, dans une image que l'écran affiche ensuite.
 
 mod formes;
+mod modele;
 mod scenes;
 
 use crate::gcode::Fichier;
@@ -45,6 +46,8 @@ void main(){
   if(motif==1){ float o=bruit(vec2(vo.x*.03+3.,vo.z*.32+vo.y*.5)); float v=.5+.5*sin((vo.z*.42+vo.y*.6+o*5.)*2.);
     c*=mix(.72,1.12,v*.6+.4*bruit(vec2(vo.x*.12,vo.z*3.+vo.y*3.))); r=.62+.15*v; }
   if(motif==2){ float b=bruit(vec2(vo.x*.05,vo.z*5.+vo.y*5.)); c*=.93+.1*b; r+=.1*(b-.5); }
+  // vis-mère : filets le long de l'axe, celui que la normale ne suit jamais
+  if(motif==5){ vec3 A=abs(N); float s=A.x<.0005?vo.x:(A.z<.0005?vo.z:vo.y); c*=.45+.75*smoothstep(-.5,.6,sin(s*2.1)); }
   vec3 F0=mix(vec3(.04),c,m), H=normalize(V+L); float nv=max(dot(N,V),.02), nl=max(dot(N,L),0.), nh=max(dot(N,H),0.), a=r*r, a2=a*a;
   float D=a2/(3.1416*pow(nh*nh*(a2-1.)+1.,2.)), k=(r+1.)*(r+1.)/8., G=1./((nl*(1.-k)+k)*(nv*(1.-k)+k)*4.);
   vec3 F=F0+(1.-F0)*pow(1.-max(dot(H,V),0.),5.), Fa=F0+(max(vec3(1.-r),F0)-F0)*pow(1.-nv,5.);
@@ -100,6 +103,17 @@ pub struct Atelier {
     /// Une par taille utilisée à l'écran (trois ou quatre), gardées jusqu'à la fin.
     cibles: Vec<Cible>,
 }
+
+/// Position de l'œil et projection.
+fn camera(s: &Scene, angle: f32, format: f32) -> (Vec3, Mat4) {
+    let oeil = s.vise + Quat::from_rotation_y(angle) * (s.oeil - s.vise);
+    // la machine entière doit tenir en largeur
+    let large = if matches!(s.clip, Clip::Machine | Clip::Home) { (LARGEUR_MACHINE / format).max(1.0) } else { 1.0 };
+    let champ = 2.0 * (13f32.to_radians().tan() * large).atan();
+    (oeil, proj::perspective(champ, format, 20.0, 4000.0) * look_at_mat4(oeil, s.vise, Vec3::Y))
+}
+/// Format de l'image en dessous duquel la vue de la machine s'élargit.
+const LARGEUR_MACHINE: f32 = 1.3;
 
 impl Atelier {
     pub fn new(gl: Arc<glow::Context>) -> Result<Self, String> {
@@ -158,7 +172,6 @@ impl Atelier {
             }
             s.animer(k);
             let monde: Vec<Option<Mat4>> = s.objets.iter().map(|o| s.monde(o.noeud)).collect();
-            let oeil = s.vise + Quat::from_rotation_y(angle) * (s.oeil - s.vise);
             let e = s.etendue;
             let soleil = proj::orthographic(-e, e, -e, e, 1.0, e * 6.0) * look_at_mat4(s.vise + s.soleil * e * 3.0, s.vise, Vec3::Y);
             gl.bind_vertex_array(Some(tampon.vao));
@@ -188,10 +201,7 @@ impl Atelier {
             let c = &self.cibles[c];
             debut(&gl, c);
             let format = taille[0] as f32 / taille[1] as f32;
-            // la machine entière doit tenir en largeur
-            let large = if matches!(clip, Clip::Machine | Clip::Home) { (1.22 / format).max(1.0) } else { 1.0 };
-            let champ = 2.0 * (13f32.to_radians().tan() * large).atan();
-            let vue = proj::perspective(champ, format, 20.0, 4000.0) * look_at_mat4(oeil, s.vise, Vec3::Y);
+            let (oeil, vue) = camera(s, angle, format);
             gl.use_program(Some(self.prog));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.carte));
@@ -410,4 +420,34 @@ unsafe fn programme(gl: &glow::Context, entete: &str, s: &str, f: &str) -> Resul
     }
     gl.link_program(p);
     if gl.get_program_link_status(p) { Ok(p) } else { Err(gl.get_program_info_log(p)) }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::trois_d::scenes::Motif;
+
+    /// Aux huit coins de la course, sur chaque écran et pendant que la veille tourne, rien ne sort de l'image.
+    #[test]
+    fn machine_jamais_coupee() {
+        for (nom, format, angles) in [("accueil", 400.0 / 250.0, vec![0.0]), ("home", 282.0 / 334.0, vec![0.0]), ("veille", 440.0 / 430.0, vec![-0.5, -0.25, 0.0, 0.25, 0.5])] {
+            let mut b = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
+            let mut s = Scene::nouvelle(Clip::Machine);
+            for coin in 0..8 {
+                s.placer([0, 1, 2].map(|i| (coin >> i & 1) as f32));
+                for a in &angles {
+                    let vue = camera(&s, *a, format).1;
+                    for o in s.objets.iter().filter(|o| o.matiere.motif != Motif::Sol) {
+                        let m = vue * s.monde(o.noeud).unwrap();
+                        for p in s.formes[o.forme].sommets.chunks(6) {
+                            let v = m.project_point3(Vec3::new(p[0], p[1], p[2]));
+                            b = [b[0].min(v.x), b[1].max(v.x), b[2].min(v.y), b[3].max(v.y)];
+                        }
+                    }
+                }
+            }
+            println!("{nom} {b:.3?}");
+            assert!(b.iter().all(|v| v.abs() < 0.99), "{nom} : {b:?}");
+        }
+    }
 }
