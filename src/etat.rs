@@ -1,6 +1,7 @@
 //! Ce que l'écran sait de la machine, et comment chaque message de gSender le change.
 //! Aucun accès au réseau ici : les commandes à envoyer sont rendues à l'appelant.
 
+use crate::calibrage::{Calibrage, Etape};
 use crate::gcode::{self, Fichier};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -72,6 +73,9 @@ pub struct Etat {
     /// Un trajet lancé ici est en cours : « en haut », « au zéro » ou le contour.
     pub trajet: bool,
     pub contour: bool,
+    pub calibrage: Option<Calibrage>,
+    /// Capteurs de fin de course enfoncés, X, Y et Z.
+    pub capteurs: [bool; 3],
     pub reglages: Option<Reglages>,
     pub avis: Option<(String, Instant)>,
 }
@@ -276,6 +280,13 @@ impl Etat {
         self.wpos = axes(&st["wpos"]).unwrap_or(self.wpos);
         self.wco = axes(&st["wco"]).or(self.wco);
         self.contact = vrai(&st["probeActive"]) || vrai(&st["pinState"]["P"]);
+        self.capteurs = ["X", "Y", "Z"].map(|a| vrai(&st["pinState"][a]));
+        if let Some(c) = self.calibrage.as_mut().filter(|c| c.etape == Etape::Essai) {
+            let p = self.capteurs[c.axe];
+            if matches!((c.capteur, p), (0, false) | (1, true) | (2, false)) {
+                c.capteur += 1;
+            }
+        }
         if self.mach == "Home" && avant != "Home" {
             self.home_en_cours = Some(Instant::now());
             self.home = false;
@@ -339,6 +350,8 @@ impl Etat {
             self.fini = None;
             self.arret = false;
             self.palpage = None;
+            // gSender passe avant tout : une mesure en attente est abandonnée
+            self.calibrage = None;
         }
         self.flux = w.into();
     }

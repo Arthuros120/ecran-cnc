@@ -2,6 +2,7 @@
 
 use super::base::*;
 use super::{App, Page, CENTRE};
+use crate::calibrage::Etape;
 use crate::configs::{self, ecarts, quand, Resultat};
 use crate::etat::{fr, Etat};
 use crate::gcode::Fichier;
@@ -14,15 +15,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const PLEIN: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 800.0, y: 480.0 } };
-const GAUCHE: Align2 = Align2::LEFT_CENTER;
+pub(super) const GAUCHE: Align2 = Align2::LEFT_CENTER;
 const HAUT: Align2 = Align2::LEFT_TOP;
 const DROITE: Align2 = Align2::RIGHT_CENTER;
 const ETAPES: [&str; 6] = ["Home", "Pièce", "Zéro X et Y", "Fraise", "Palpage du Z", "Cale et pince"];
 
 const SOMBRE: Color32 = Color32::from_rgb(0x2B, 0x3A, 0x49);
-const SUR_BLEU: Style = style(BLANC, ENCRE, 32.0);
+pub(super) const SUR_BLEU: Style = style(BLANC, ENCRE, 32.0);
 const CONTOUR: Style = style(Color32::TRANSPARENT, BLANC, 32.0).bord(BLANC);
-const BARRE: Style = style(ENCRE, BLANC, 22.0);
+pub(super) const BARRE: Style = style(ENCRE, BLANC, 22.0);
 const REPRENDRE: Style = style(VERT, BLANC, 36.0).jauge(VERT_NUIT);
 const ARRETER: Style = style(BLANC, ROUGE_TEXTE, 34.0).jauge(ROUGE_PALE);
 
@@ -154,6 +155,14 @@ impl App {
         if e.port.is_none() && !annexe {
             return self.vue_deconnectee(t, e);
         }
+        if let Some(c) = e.calibrage.as_ref().filter(|_| e.port.is_some()) {
+            // pendant la mesure, l'alarme du capteur est attendue ; ailleurs, elle arrête tout
+            let attendue = matches!(c.etape, Etape::Mesure | Etape::Oeil | Etape::Retour) || e.alarme.is_none();
+            if attendue {
+                return self.vue_calibrage(t, e, c);
+            }
+            self.l.abandonner_calibrage();
+        }
         if e.alarme.as_deref().is_some_and(|a| a != "Homing") && e.home_en_cours.is_none() {
             return self.vue_alarme(t, e);
         }
@@ -177,10 +186,11 @@ impl App {
             Page::Fichiers => self.vue_fichiers(t, f, e),
             Page::Telephone => self.vue_telephone(t),
             Page::Parametres => self.vue_parametres(t, e),
+            Page::Limites => self.vue_limites(t, e),
         }
     }
 
-    fn entete(&mut self, t: &mut Toile, titre: &str) {
+    pub(super) fn entete(&mut self, t: &mut Toile, titre: &str) {
         t.aplat(PLEIN, FOND, 0);
         t.titre(24.0, 26.0, titre, 34.0, ENCRE);
         if t.bouton("Retour", r(652.0, 20.0, 124.0, 56.0), "Retour", BARRE, true) {
@@ -861,12 +871,12 @@ impl App {
         }
         let avant = self.p.clone();
         let choix = |t: &mut Toile, y: f32, nom: &str, l: &[(&str, bool)]| -> Option<usize> {
-            t.ligne(24.0, y + 29.0, GAUCHE, nom, P::Demi, 23.0, ENCRE, 250.0);
+            t.ligne(24.0, y + 25.0, GAUCHE, nom, P::Demi, 23.0, ENCRE, 250.0);
             let w = (492.0 - 8.0 * (l.len() - 1) as f32) / l.len() as f32;
             let mut r_ = None;
             for (i, (n, oui)) in l.iter().enumerate() {
                 let s = if *oui { style(ENCRE, BLANC, 22.0) } else { style(BLANC, ENCRE, 22.0) };
-                if t.bouton(n, r(284.0 + (w + 8.0) * i as f32, y, w, 58.0), n, s, true) {
+                if t.bouton(n, r(284.0 + (w + 8.0) * i as f32, y, w, 50.0), n, s, true) {
                     r_ = Some(i);
                 }
             }
@@ -874,22 +884,26 @@ impl App {
         };
         let p = &mut self.p;
         let d = [2, 10, 30, 0];
-        if let Some(i) = choix(t, 96.0, "Mise en veille après", &[("2 min", p.veille == 2), ("10 min", p.veille == 10), ("30 min", p.veille == 30), ("Jamais", p.veille == 0)]) {
+        if let Some(i) = choix(t, 88.0, "Mise en veille après", &[("2 min", p.veille == 2), ("10 min", p.veille == 10), ("30 min", p.veille == 30), ("Jamais", p.veille == 0)]) {
             p.veille = d[i];
         }
-        if let Some(i) = choix(t, 166.0, "Écran de veille", &[("Machine 3D", p.veille_3d), ("Horloge", !p.veille_3d)]) {
+        if let Some(i) = choix(t, 146.0, "Écran de veille", &[("Machine 3D", p.veille_3d), ("Horloge", !p.veille_3d)]) {
             p.veille_3d = i == 0;
         }
-        if let Some(i) = choix(t, 236.0, "Dessins 3D", &[("Animés", p.anime), ("Fixes", !p.anime)]) {
+        if let Some(i) = choix(t, 204.0, "Dessins 3D", &[("Animés", p.anime), ("Fixes", !p.anime)]) {
             p.anime = i == 0;
         }
-        if let Some(i) = choix(t, 306.0, "Mises à jour", &[("Automatiques", p.maj_auto), ("À la main", !p.maj_auto)]) {
+        if let Some(i) = choix(t, 262.0, "Mises à jour", &[("Automatiques", p.maj_auto), ("À la main", !p.maj_auto)]) {
             p.maj_auto = i == 0;
         }
         if self.p != avant {
             self.garder_parametres();
         }
-        t.aplat(r(24.0, 380.0, 752.0, 76.0), BLANC, 11);
+        t.aplat(r(24.0, 384.0, 752.0, 76.0), BLANC, 11);
+        t.ligne(24.0, 345.0, GAUCHE, "Limites de la CNC", P::Demi, 23.0, ENCRE, 250.0);
+        if t.bouton("Limites", r(284.0, 320.0, 492.0, 50.0), "Mesurer les courses X, Y et Z", style(BLEU, BLANC, 22.0), e.port.is_some() && !e.usine()) {
+            self.page = Page::Limites;
+        }
         let (texte, bouton) = match self.maj.suivi() {
             Suivi::Inconnu => ("Pas encore cherché de mise à jour.".into(), Some("Chercher")),
             Suivi::Cherche => ("Recherche en cours…".into(), None),
@@ -899,11 +913,11 @@ impl App {
             Suivi::Prete(v) => (format!("La version {v} est prête."), Some("Redémarrer l’écran")),
             Suivi::Echec(x) => (x, Some("Réessayer")),
         };
-        t.ligne(44.0, 405.0, GAUCHE, &format!("Version {VERSION}"), P::Gras, 21.0, ENCRE, 460.0);
-        t.ligne(44.0, 432.0, GAUCHE, &texte, P::Moyen, 20.0, GRIS, 480.0);
+        t.ligne(44.0, 409.0, GAUCHE, &format!("Version {VERSION}"), P::Gras, 21.0, ENCRE, 460.0);
+        t.ligne(44.0, 436.0, GAUCHE, &texte, P::Moyen, 20.0, GRIS, 480.0);
         if let Some(b) = bouton {
             let permis = !matches!(b, "Installer" | "Redémarrer l’écran") || !e.usine();
-            if t.bouton(b, r(540.0, 390.0, 226.0, 56.0), b, style(BLEU, BLANC, 21.0), permis) {
+            if t.bouton(b, r(540.0, 394.0, 226.0, 56.0), b, style(BLEU, BLANC, 21.0), permis) {
                 match b {
                     "Installer" => self.maj.installer(),
                     "Redémarrer l’écran" => std::process::exit(REDEMARRER),

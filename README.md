@@ -4,7 +4,7 @@ Un écran tactile de 800 x 480 posé à côté de [gSender](https://github.com/S
 Écrit en Rust avec [egui](https://github.com/emilk/egui), pour un Raspberry Pi 4.
 
 gSender garde toujours la main. Cet écran se branche à côté, comme un client de plus : il ne ferme jamais
-la connexion de la CNC et ne change aucun réglage. Il l'ouvre seulement quand on touche la CNC dans la liste. Il charge un fichier seulement quand on le choisit, et ne démarre rien avec.
+la connexion de la CNC et ne change aucun réglage, sauf une limite de course mesurée et validée sur l'écran. Il l'ouvre seulement quand on touche la CNC dans la liste. Il charge un fichier seulement quand on le choisit, et ne démarre rien avec.
 
 - **Préparation guidée** : Home, pièce, zéro X et Y, fraise, test du contact, palpage du Z, retrait de la cale.
   Démarrer reste bloqué tant que tout n'est pas fait, ou si le fichier descend plus bas que la machine.
@@ -13,6 +13,7 @@ la connexion de la CNC et ne change aucun réglage. Il l'ouvre seulement quand o
 - **Fichiers** : liste des G-code du dossier personnel du Pi, les plus récents d'abord, avec aperçu du tracé avant de charger.
 - **Fonctions rapides** : roue de déplacement à 8 directions, fraise en haut, aller au zéro X et Y de la pièce (la fraise monte d'abord), avec Stop en route.
 - **Voir le contour** : avant de démarrer, la fraise, tout en haut, fait le tour de la zone à usiner (arcs compris). Refusé si le tour sort de la course de la machine. Stop en route.
+- **Limites de la machine** : mesure la course X, Y et Z avec le capteur de fin de course (essayé d'abord au doigt) ou à la main, puis propose la limite `$130`, `$131` ou `$132` avec 2 mm de marge. Les réglages changés pendant la mesure sont gardés dans `~/.config/ecran-cnc/calibrage-en-cours.json` et remis tout seuls si elle est interrompue.
 - **Téléphone et tablette** : un QR code ouvre gSender.
 - **Configurations** : versions numérotées des réglages, au format « Import » de gSender.
 - **Quitter vers le bureau** (dans Paramètres) : rend le petit écran au Raspberry Pi ; un bouton « Ouvrir l'écran CNC » y reste pour revenir.
@@ -41,7 +42,7 @@ et `dossiers` (liste des dossiers où chercher les G-code, à la place du dossie
 
 ## Publier une version
 
-Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.1.0` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.1.0`.
+Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.2.0` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.2.0`.
 GitHub compile pour le Pi et publie. L'écran cherche toutes les 6 heures ; il installe pendant la veille,
 jamais pendant un usinage ou une préparation. Il vérifie l'empreinte SHA-256 donnée par GitHub, lance la nouvelle version,
 et revient tout seul à la précédente si elle ne s'affiche pas. Seules ces deux versions restent sur la carte.

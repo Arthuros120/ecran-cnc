@@ -1,6 +1,7 @@
 //! Second écran de gSender, pour l'écran tactile de la CNC (800x480).
 //! gSender est toujours prioritaire : cet écran se branche à côté, comme un client de plus.
 
+mod calibrage;
 mod configs;
 mod demo;
 mod etat;

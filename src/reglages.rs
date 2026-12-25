@@ -23,7 +23,7 @@ pub struct Parametres {
 pub fn maison() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
-fn chemin() -> PathBuf {
+pub fn chemin() -> PathBuf {
     std::env::var_os("PARAMETRES_ECRAN_CNC").map(PathBuf::from).unwrap_or_else(|| maison().join(".config/ecran-cnc/parametres.json"))
 }
 

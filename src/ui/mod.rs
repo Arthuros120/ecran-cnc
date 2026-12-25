@@ -3,6 +3,7 @@
 mod base;
 pub mod bouton;
 mod essai;
+mod limites;
 mod vues;
 
 use crate::configs::{self, Config, Version};
@@ -26,6 +27,7 @@ pub enum Page {
     Fichiers,
     Telephone,
     Parametres,
+    Limites,
 }
 
 #[derive(Default)]
@@ -144,7 +146,7 @@ impl App {
         if touche {
             self.touche = Instant::now();
         }
-        let occupee = e.usine() || !matches!(e.mach.as_str(), "" | "Idle" | "Sleep") || e.home_en_cours.is_some() || e.palpage.is_some();
+        let occupee = e.usine() || !matches!(e.mach.as_str(), "" | "Idle" | "Sleep") || e.home_en_cours.is_some() || e.palpage.is_some() || e.calibrage.is_some();
         if occupee {
             self.touche = Instant::now();
             self.veille = None;

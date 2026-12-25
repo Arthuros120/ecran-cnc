@@ -44,6 +44,7 @@ impl Liaison {
         let b = l.clone();
         thread::spawn(move || loop {
             b.chercher_cnc();
+            b.reprendre_calibrage();
             thread::sleep(Duration::from_secs(2));
         });
         let c = l.clone();
@@ -79,7 +80,7 @@ impl Liaison {
     fn emettre(&self, v: Value) {
         let _ = self.vers.send(format!("42{v}"));
     }
-    fn cmd(&self, args: Value) {
+    pub(crate) fn cmd(&self, args: Value) {
         let port = match &*self.etat() {
             Etat { lien: true, port: Some(p), .. } => p.clone(),
             _ => return,
@@ -168,7 +169,7 @@ impl Liaison {
         self.reveil.request_repaint();
     }
 
-    fn attendre(&self, ms: u64, mut cond: impl FnMut(&Etat) -> bool) -> bool {
+    pub(crate) fn attendre(&self, ms: u64, mut cond: impl FnMut(&Etat) -> bool) -> bool {
         let fin = Instant::now() + Duration::from_millis(ms);
         loop {
             if cond(&self.etat()) {
@@ -180,7 +181,7 @@ impl Liaison {
             thread::sleep(Duration::from_millis(50));
         }
     }
-    fn a_part(&self, f: impl FnOnce(Liaison) + Send + 'static) {
+    pub(crate) fn a_part(&self, f: impl FnOnce(Liaison) + Send + 'static) {
         let l = self.clone();
         thread::spawn(move || {
             f(l.clone());
@@ -243,6 +244,11 @@ impl Liaison {
             if bloquee {
                 l.cmd(json!(["reset"]));
                 thread::sleep(Duration::from_millis(1200));
+            }
+            // Un capteur enfoncé loin du Home tromperait la CNC : elle croirait y être et pousserait plus loin.
+            let coince = { let e = l.etat(); (0..3).any(|i| e.capteurs[i] && e.mpos[i].abs() > 20.0) };
+            if coince {
+                return l.etat().dire("Un capteur est enfoncé à l’opposé du Home. Écartez l’axe à la main, puis recommencez.");
             }
             l.cmd(json!(["homing"]));
             l.verifier(|e| e.home_en_cours.is_some() || e.home || e.mach == "Alarm");
@@ -369,14 +375,14 @@ impl Liaison {
         });
     }
     /// Attend d'être arrivé. Rend faux après Stop, ou si la machine reste immobile 3 s en chemin.
-    fn arrivee(&self, ms: u64, la: impl Fn(&Etat) -> bool) -> bool {
+    pub(crate) fn arrivee(&self, ms: u64, la: impl Fn(&Etat) -> bool) -> bool {
         let (mut immobile, mut ok) = (Instant::now(), false);
         self.attendre(ms, |e| {
             if e.mach != "Idle" {
                 immobile = Instant::now();
             }
             ok = la(e);
-            ok || !e.trajet || immobile.elapsed() > Duration::from_secs(3)
+            ok || !e.trajet || e.alarme.is_some() || immobile.elapsed() > Duration::from_secs(3)
         });
         ok
     }
