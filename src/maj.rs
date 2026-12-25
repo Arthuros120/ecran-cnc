@@ -164,6 +164,20 @@ fn basculer(_: &Path, _: &str) -> std::io::Result<()> {
 pub fn confirmer() {
     if let Some(r) = racine() {
         let _ = std::fs::remove_file(r.join("essai"));
+        ranger(&r);
+    }
+}
+
+/// Ne garde que la version en service et la précédente, qui sert au retour en arrière.
+fn ranger(racine: &Path) {
+    let gardees: Vec<_> = ["actuel", "precedent"].iter().filter_map(|n| racine.join(n).canonicalize().ok()).collect();
+    let (true, Ok(l)) = (racine.join("actuel").exists(), std::fs::read_dir(racine.join("versions"))) else { return };
+    for v in l.flatten() {
+        let numero_seul = v.file_name().to_str().is_some_and(|n| numero(n).is_some());
+        // jamais à travers un lien, jamais autre chose qu'un dossier de version
+        if numero_seul && v.file_type().is_ok_and(|t| t.is_dir()) && v.path().canonicalize().is_ok_and(|c| !gardees.contains(&c)) {
+            let _ = std::fs::remove_dir_all(v.path());
+        }
     }
 }
 
@@ -203,5 +217,27 @@ mod essais {
         assert!(choisir(&v, "2.0.0", "ecran-cnc-linux-arm").is_err());
         assert!(choisir(&json!({"tag_name":"v3.0.0","assets":[{"name":"c","browser_download_url":"u"}]}), "2.0.0", "c").is_err());
         assert_eq!(numero("v1.2"), None);
+    }
+    #[test]
+    #[cfg(unix)]
+    fn rangement() {
+        let d = std::env::temp_dir().join(format!("ecran-cnc-ranger-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for v in ["2.0.0", "2.0.1", "2.0.2", "notes"] {
+            std::fs::create_dir_all(d.join("versions").join(v)).unwrap();
+        }
+        let reste = || {
+            let mut l: Vec<_> = std::fs::read_dir(d.join("versions")).unwrap().map(|x| x.unwrap().file_name().into_string().unwrap()).collect();
+            l.sort();
+            l
+        };
+        // sans version en service, on ne touche à rien
+        ranger(&d);
+        assert_eq!(reste().len(), 4);
+        std::os::unix::fs::symlink("versions/2.0.2", d.join("actuel")).unwrap();
+        std::os::unix::fs::symlink("versions/2.0.1", d.join("precedent")).unwrap();
+        ranger(&d);
+        assert_eq!(reste(), ["2.0.1", "2.0.2", "notes"]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

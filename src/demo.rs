@@ -161,6 +161,11 @@ impl Cnc {
             self.file.push_back((but, 600.0, "Run"));
         } else if g.starts_with("G10") {
             (self.zero[0], self.zero[1]) = (self.pos[0], self.pos[1]);
+        } else if g.starts_with("$J=G21G90G53") {
+            but[2] = -1.0;
+            self.file.push_back((but, 1500.0, "Jog"));
+        } else if g.starts_with("$J=G21G90X0Y0") {
+            self.file.push_back(([self.zero[0], self.zero[1], but[2]], 2500.0, "Jog"));
         } else if let Some(j) = g.strip_prefix("$J=G21G91") {
             for (i, axe) in ['X', 'Y', 'Z'].into_iter().enumerate() {
                 let Some((_, v)) = j.split_once(axe) else { continue };
@@ -170,12 +175,6 @@ impl Cnc {
                 }
             }
             self.file.push_back((but, if j.contains('Z') { 300.0 } else { 1500.0 }, "Jog"));
-        } else if g.contains("G53") {
-            but[2] = -1.0;
-            self.file.push_back((but, 1500.0, "Run"));
-            if g.contains("X0") {
-                self.file.push_back(([self.zero[0], self.zero[1], -1.0], 2500.0, "Run"));
-            }
         }
     }
 }

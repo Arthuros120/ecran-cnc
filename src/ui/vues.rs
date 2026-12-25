@@ -19,6 +19,7 @@ const HAUT: Align2 = Align2::LEFT_TOP;
 const DROITE: Align2 = Align2::RIGHT_CENTER;
 const ETAPES: [&str; 6] = ["Home", "Pièce", "Zéro X et Y", "Fraise", "Palpage du Z", "Cale et pince"];
 
+const SOMBRE: Color32 = Color32::from_rgb(0x2B, 0x3A, 0x49);
 const SUR_BLEU: Style = style(BLANC, ENCRE, 32.0);
 const CONTOUR: Style = style(Color32::TRANSPARENT, BLANC, 32.0).bord(BLANC);
 const BARRE: Style = style(ENCRE, BLANC, 22.0);
@@ -151,7 +152,7 @@ impl App {
             return self.vue_absente(t, "gSender ne répond pas", "Si la machine tourne, utilisez l’arrêt d’urgence. Sinon, relancez gSender.");
         }
         if e.port.is_none() && !annexe {
-            return self.vue_absente(t, "La CNC est déconnectée", "Allumez la CNC, puis touchez Connect dans gSender, ici ou sur un téléphone.");
+            return self.vue_deconnectee(t, e);
         }
         if e.alarme.as_deref().is_some_and(|a| a != "Homing") && e.home_en_cours.is_none() {
             return self.vue_alarme(t, e);
@@ -194,7 +195,7 @@ impl App {
         super::essai::titre("Accueil");
         t.ligne(24.0, 44.0, GAUCHE, &heure(), P::Etroit, 50.0, ENCRE, 200.0);
         let (etat, c) = match () {
-            _ if e.mach == "Jog" || e.mach == "Run" => ("La machine bouge", BLEU),
+            _ if e.deplace() || e.mach == "Run" => ("La machine bouge", BLEU),
             _ if !e.home => ("Home à faire", Color32::from_rgb(0x8A, 0x5A, 0x00)),
             _ if e.fait >= 6 => ("Prête à usiner", VERT),
             _ => ("Prête", VERT),
@@ -223,14 +224,20 @@ impl App {
             t.ligne(118.0, y, DROITE, &fr(e.wpos[i], 1), P::Etroit, 26.0, BLANC, 80.0);
         }
         let texte = if e.fait >= 6 && e.home { "Voir et démarrer" } else if e.fait > 0 { "Continuer la préparation" } else { "Préparer l’usinage" };
-        if t.bouton("Préparer", r(40.0, 348.0, 368.0, 92.0), texte, style(BLANC, ENCRE, 30.0), true) {
+        if e.deplace() {
+            if t.appui("Stop", r(40.0, 348.0, 368.0, 92.0)).0 {
+                self.l.jog_stop();
+            }
+            t.aplat(r(40.0, 348.0, 368.0, 92.0), ROUGE_TEXTE, 11);
+            t.libelle(r(40.0, 348.0, 368.0, 92.0), "Stop", None, style(ROUGE_TEXTE, BLANC, 36.0));
+        } else if t.bouton("Préparer", r(40.0, 348.0, 368.0, 92.0), texte, style(BLANC, ENCRE, 30.0), true) {
             self.aller(Page::Preparer);
         }
 
         let libre = e.libre();
         let place = |i: usize| r(440.0 + 172.0 * (i % 2) as f32, 84.0 + 126.0 * (i / 2) as f32, 164.0, 120.0);
         let tuiles = [
-            ("Déplacer", Icone::Croix, false, libre || e.mach == "Jog"),
+            ("Déplacer", Icone::Croix, false, libre || e.deplace()),
             ("Fraise en haut", Icone::Haut, true, libre && e.home),
             ("Aller au zéro", Icone::Cible, true, libre && e.home),
             ("Téléphone", Icone::Telephone, false, true),
@@ -424,7 +431,7 @@ impl App {
 
     fn vue_deplacer(&mut self, t: &mut Toile, e: &Etat, zero: bool) {
         t.aplat(PLEIN, FOND, 0);
-        let bouge = e.mach == "Jog";
+        let bouge = e.deplace();
         t.titre(24.0, 34.0, if zero { "Aller au coin de la pièce" } else { "Déplacer la fraise" }, 32.0, ENCRE);
         if bouge {
             if t.bouton("Stop", r(592.0, 20.0, 184.0, 64.0), "Stop", style(ROUGE_TEXTE, BLANC, 28.0), true) {
@@ -464,9 +471,15 @@ impl App {
             }
         }
         for (i, a) in ["X", "Y", "Z"].into_iter().enumerate() {
-            let y = 262.0 + 66.0 * i as f32;
-            t.ligne(512.0, y, GAUCHE, a, P::Etroit, 52.0, GRIS, 60.0);
-            t.ligne(776.0, y, DROITE, &fr(e.wpos[i], 1), P::Etroit, 52.0, ENCRE, 220.0);
+            let y = 236.0 + 47.0 * i as f32;
+            t.ligne(512.0, y, GAUCHE, a, P::Etroit, 44.0, GRIS, 60.0);
+            t.ligne(776.0, y, DROITE, &fr(e.wpos[i], 1), P::Etroit, 44.0, ENCRE, 220.0);
+        }
+        // pour vérifier le zéro de la pièce : la fraise monte, puis X et Y y vont
+        let actif = e.libre() && e.home;
+        let s = if actif { style(BLEU, BLANC, 25.0) } else { style(ETEINT, GRIS, 25.0) };
+        if t.tenir("Zéro X Y", r(512.0, 366.0, 264.0, 94.0), "Aller au zéro X Y", if e.home { "Maintenir appuyé" } else { "Après le Home" }, s, TENIR, actif) {
+            self.l.aller_au_zero();
         }
     }
     /// La roue de déplacement : 8 directions autour du pas choisi. Rend la direction dès l'appui, une seule fois.
@@ -667,12 +680,73 @@ impl App {
         t.ligne(44.0, 124.0, GAUCHE, &heure(), P::Etroit, 210.0, BLANC, 700.0);
         t.titre(48.0, 236.0, titre, 32.0, BLANC);
         t.texte(48.0, 282.0, 700.0, aide, P::Moyen, 24.0, 32.0, Color32::from_rgb(0xC3, 0xCE, 0xD9));
-        let s = style(Color32::from_rgb(0x2B, 0x3A, 0x49), BLANC, 24.0);
+        self.annexes(t);
+    }
+    fn annexes(&mut self, t: &mut Toile) {
+        let s = style(SOMBRE, BLANC, 24.0);
         if t.bouton("Téléphone", r(48.0, 376.0, 340.0, 76.0), "Téléphone et tablette", s, true) {
             self.aller(Page::Telephone);
         }
         if t.bouton("Paramètres", r(404.0, 376.0, 220.0, 76.0), "Paramètres", s, true) {
             self.aller(Page::Parametres);
+        }
+    }
+
+    /// Aucune CNC dans gSender : on choisit la sienne parmi ce qui est branché.
+    fn vue_deconnectee(&mut self, t: &mut Toile, e: &Etat) {
+        let ctx = t.ui.ctx().clone();
+        if self.liste_demandee.is_none_or(|d| d.elapsed() > Duration::from_secs(3)) {
+            self.liste_demandee = Some(std::time::Instant::now());
+            self.l.lister();
+        }
+        ctx.request_repaint_after(Duration::from_secs(3));
+        t.aplat(PLEIN, ENCRE, 0);
+        t.titre(48.0, 34.0, "La CNC est déconnectée", 36.0, BLANC);
+        t.ligne(752.0, 56.0, DROITE, &heure(), P::Etroit, 50.0, BLANC, 160.0);
+        let aide = |t: &Toile, s: &str| {
+            t.texte(48.0, 88.0, 700.0, s, P::Moyen, 24.0, 32.0, Color32::from_rgb(0xC3, 0xCE, 0xD9));
+        };
+        self.annexes(t);
+        if let Some(p) = &e.connexion {
+            aide(t, "gSender se connecte à la CNC…");
+            let q = r(48.0, 144.0, 704.0, 104.0);
+            t.aplat(q, BLEU_NUIT, 14);
+            t.ligne(400.0, 196.0, CENTRE, &format!("Connexion à {}", p.rsplit('/').next().unwrap_or(p)), P::Gras, 30.0, BLANC, 660.0);
+            return;
+        }
+        let Some(l) = &e.peripheriques else { return aide(t, "Recherche des périphériques branchés…") };
+        let autres = l.iter().filter(|p| !p.cnc).count();
+        if autres == 0 {
+            self.autres_ports = false;
+        }
+        let montre: Vec<_> = l.iter().filter(|p| p.cnc != self.autres_ports).collect();
+        aide(t, match (self.autres_ports, montre.len()) {
+            (true, _) => "gSender ne reconnaît pas de CNC sur ces ports.",
+            (_, 0) => "Aucune CNC trouvée. Allumez-la et vérifiez son câble USB. Elle apparaîtra ici toute seule.",
+            (_, 1) => "Touchez le bouton pour la connecter dans gSender.",
+            _ => "Touchez la vôtre pour la connecter dans gSender.",
+        });
+        // une seule : un grand bouton ; plusieurs : deux colonnes
+        let seule = montre.len() == 1 && !self.autres_ports;
+        for (i, p) in montre.into_iter().take(4).enumerate() {
+            let q = if seule { r(48.0, 144.0, 704.0, 152.0) } else { r(48.0 + 360.0 * (i % 2) as f32, 144.0 + 112.0 * (i / 2) as f32, 344.0, 100.0) };
+            let (oui, tenu) = t.touche(&format!("Connecter {}", p.nom()), q, true);
+            let fond = if p.cnc { BLEU } else { SOMBRE };
+            t.aplat(q, if tenu { BLEU_NUIT } else { fond }, 14);
+            let titre = match (seule, p.cnc) {
+                (true, _) => "Connecter la CNC".to_string(),
+                (_, true) => format!("CNC sur {}", p.nom()),
+                _ => p.nom().to_string(),
+            };
+            t.ligne(q.center().x, q.center().y - 15.0, CENTRE, &titre, P::Gras, if seule { 38.0 } else { 27.0 }, BLANC, q.width() - 32.0);
+            let detail = if seule { format!("USB, port {}", p.nom()) } else if p.cnc { "Prise USB".into() } else { "Essayer quand même".into() };
+            t.ligne(q.center().x, q.center().y + if seule { 26.0 } else { 20.0 }, CENTRE, &detail, P::Moyen, 20.0, BLANC, q.width() - 32.0);
+            if oui {
+                self.l.connecter_cnc(&p.port);
+            }
+        }
+        if autres > 0 && t.bouton("Autres ports", r(640.0, 376.0, 112.0, 76.0), if self.autres_ports { "Retour" } else { "Autres\nports" }, style(SOMBRE, BLANC, 22.0), true) {
+            self.autres_ports ^= true;
         }
     }
 

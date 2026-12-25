@@ -38,6 +38,10 @@ pub struct Travail {
 
 #[derive(Clone, Default)]
 pub struct Etat {
+    /// Ce que gSender voit de branché. Rien tant qu'il n'a pas répondu.
+    pub peripheriques: Option<Vec<Peripherique>>,
+    /// Le port que l'on a demandé à gSender d'ouvrir, tant qu'il n'a pas répondu.
+    pub connexion: Option<String>,
     pub lien: bool,
     pub port: Option<String>,
     pub mach: String,
@@ -63,8 +67,22 @@ pub struct Etat {
     /// 0 : rien vu, 1 : contact fermé, 2 : contact fermé puis ouvert.
     pub essai_contact: u8,
     pub stop_en_cours: bool,
+    /// Un trajet « en haut » ou « au zéro » lancé ici est en cours.
+    pub trajet: bool,
     pub reglages: Option<Reglages>,
     pub avis: Option<(String, Instant)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Peripherique {
+    pub port: String,
+    /// gSender reconnaît une carte de CNC à sa puce USB.
+    pub cnc: bool,
+}
+impl Peripherique {
+    pub fn nom(&self) -> &str {
+        self.port.rsplit('/').next().unwrap_or(&self.port)
+    }
 }
 
 pub fn num(v: &Value) -> f64 {
@@ -113,6 +131,9 @@ impl Etat {
         *self = Etat {
             lien: self.lien,
             fichier: self.fichier.take(),
+            empreinte: self.empreinte,
+            peripheriques: self.peripheriques.take(),
+            connexion: self.connexion.take(),
             contenu: self.contenu.clone(),
             avis: self.avis.take(),
             ..Etat::nouveau()
@@ -120,7 +141,11 @@ impl Etat {
     }
 
     pub fn libre(&self) -> bool {
-        self.mach == "Idle" && self.flux == "idle"
+        self.mach == "Idle" && self.flux == "idle" && !self.trajet
+    }
+    /// Un déplacement que le bouton Stop peut arrêter.
+    pub fn deplace(&self) -> bool {
+        self.mach == "Jog" || self.trajet
     }
     pub fn usine(&self) -> bool {
         self.flux != "idle"
@@ -146,6 +171,10 @@ impl Etat {
         let arg = |i: usize| a.get(i).unwrap_or(&rien);
         let mut envoyer = Vec::new();
         match nom {
+            "serialport:list" => {
+                let l = |i: usize, cnc| arg(i).as_array().into_iter().flatten().filter_map(move |p| Some(Peripherique { port: p["port"].as_str()?.into(), cnc })).collect::<Vec<_>>();
+                self.peripheriques = Some([l(0, true), l(1, false)].concat());
+            }
             "serialport:close" => self.oublier_machine(),
             "file:fetch" => self.charger(arg(0).as_str(), texte(&arg(1)["name"])),
             "file:load" if arg(3) != "SECONDARY" => self.charger(arg(0).as_str(), texte(arg(2))),
@@ -417,6 +446,15 @@ mod essais {
         assert_eq!(e.essai_contact, 2);
         e.evenement("serialport:read", &[json!("[PRB:0.000,0.000,-57.500:1]")]);
         assert_eq!(e.palpage.unwrap().prb, Some(-57.5));
+    }
+    #[test]
+    fn peripheriques() {
+        let mut e = Etat::nouveau();
+        e.evenement("serialport:list", &[json!([{"port":"/dev/ttyUSB0","manufacturer":"1a86","inuse":false}]), json!([{"port":"/dev/ttyAMA0"}, {}]), json!([])]);
+        let l = e.peripheriques.clone().unwrap();
+        assert_eq!(l.iter().map(|p| (p.nom(), p.cnc)).collect::<Vec<_>>(), [("ttyUSB0", true), ("ttyAMA0", false)]);
+        e.oublier_machine();
+        assert_eq!(e.peripheriques, Some(l));
     }
     #[test]
     fn nombres() {

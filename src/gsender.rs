@@ -1,5 +1,6 @@
 //! Liaison avec gSender : client socket.io minimal, comme un écran de plus.
-//! Il n'ouvre et ne ferme jamais le port de la CNC et ne change aucun réglage.
+//! Il ne ferme jamais le port de la CNC et ne change aucun réglage.
+//! Il demande à gSender de l'ouvrir seulement quand on touche la CNC dans la liste, et qu'aucune n'est connectée.
 //! Il charge un fichier seulement quand on le choisit à l'écran, machine au repos, et ne le démarre jamais avec.
 
 use crate::etat::{Etat, Palpage, CALE, DESCENTE};
@@ -22,6 +23,8 @@ pub struct Liaison {
 }
 
 const PORT: u16 = 8000;
+/// La vitesse des cartes GRBL, et celle de gSender par défaut.
+const VITESSE: u32 = 115200;
 
 /// L'adresse de ce Pi sur le réseau : gSender n'écoute que sur elle. Aucun paquet n'est envoyé.
 pub fn ip_locale() -> Option<IpAddr> {
@@ -99,6 +102,7 @@ impl Liaison {
                     *sortie.lock().unwrap() = None;
                     let mut e = self.etat();
                     e.lien = false;
+                    (e.connexion, e.peripheriques) = (None, None);
                     e.oublier_machine();
                     drop(e);
                     self.reveil.request_repaint();
@@ -128,6 +132,8 @@ impl Liaison {
                 self.chercher_cnc();
             } else if t.starts_with("41") {
                 break;
+            } else if let Some(r) = t.strip_prefix("431") {
+                self.connexion_finie(r);
             } else if let Some(Ok(Value::Array(v))) = t.strip_prefix("42").map(serde_json::from_str) {
                 let Some(nom) = v.first().and_then(Value::as_str) else { continue };
                 let commandes = self.etat().evenement(nom, &v[1..]);
@@ -150,6 +156,9 @@ impl Liaison {
         }
         e.oublier_machine();
         e.port = port.map(Into::into);
+        if port.is_some() {
+            e.connexion = None;
+        }
         drop(e);
         if let Some(p) = port {
             // rejoint la connexion déjà ouverte, sans rien relancer
@@ -188,6 +197,46 @@ impl Liaison {
 
     // ---------- les boutons ----------
 
+    /// Demande à gSender ce qui est branché ; la réponse arrive par « serialport:list ».
+    pub fn lister(&self) {
+        self.emettre(json!(["list"]));
+    }
+    /// Comme le bouton Connect de gSender. Ne fait bouger aucun axe.
+    pub fn connecter_cnc(&self, port: &str) {
+        let mut e = self.etat();
+        if !e.lien || e.port.is_some() || e.connexion.is_some() {
+            return;
+        }
+        e.connexion = Some(port.into());
+        drop(e);
+        let v = json!(["open", port, {"baudrate": VITESSE, "network": false, "defaultFirmware": "Grbl"}]);
+        // le 1 demande une réponse à gSender : « 431[erreur] »
+        let _ = self.vers.send(format!("421{v}"));
+        self.a_part(|l| {
+            // gSender abandonne de lui-même au bout de 10 s
+            if !l.attendre(14_000, |e| e.connexion.is_none()) {
+                l.connexion_finie("[{}]");
+            }
+        });
+    }
+    fn connexion_finie(&self, reponse: &str) {
+        let ok = serde_json::from_str::<Value>(reponse).is_ok_and(|v| v[0].is_null());
+        if ok {
+            self.chercher_cnc();
+        }
+        self.etat().connexion = None;
+        self.a_part(move |l| {
+            // gSender accepte aussi une carte muette : la CNC peut être éteinte et son USB alimenté par le Pi
+            let vivante = ok && l.attendre(6000, |e| !e.mach.is_empty());
+            l.etat().dire(match (ok, vivante) {
+                (true, true) => "CNC connectée. Dans gSender, touchez aussi « Connect to CNC ».",
+                (true, false) => "La CNC ne répond pas. Vérifiez qu’elle est allumée.",
+                _ => "Connexion impossible. Vérifiez que la CNC est allumée.",
+            });
+        });
+        self.reveil.request_repaint();
+    }
+
     pub fn home(&self) {
         self.a_part(|l| {
             let bloquee = matches!(&*l.etat(), Etat { alarme: Some(a), .. } if a != "Homing");
@@ -202,13 +251,14 @@ impl Liaison {
     /// Un déplacement relatif. En diagonale, X et Y partent ensemble, en ligne droite.
     pub fn jog(&self, d: [f64; 3]) {
         let mut e = self.etat();
-        if e.usine() || !["Idle", "Jog"].contains(&e.mach.as_str()) {
+        if e.usine() || e.trajet || !["Idle", "Jog"].contains(&e.mach.as_str()) {
             return e.dire("La machine est occupée.");
         }
         drop(e);
         self.cmd(json!(["gcode", ligne_jog(d)]));
     }
     pub fn jog_stop(&self) {
+        self.etat().trajet = false;
         self.cmd(json!(["jog:cancel"]));
     }
     pub fn zero_xy(&self) {
@@ -235,19 +285,49 @@ impl Liaison {
         drop(e);
         self.cmd(json!(["gcode", ["G21 G91", format!("G38.2 Z-{d:.2} F100"), "G0 Z2", "G38.2 Z-3 F40", "G4 P0.15", format!("G10 L20 P0 Z{CALE}"), "G0 Z10", "G90"]]));
     }
-    /// Seulement après un Home : sans lui, la CNC ne sait pas où est le haut et taperait la butée.
+    /// Monte la fraise tout en haut.
     pub fn fraise_en_haut(&self) {
-        let ok = { let e = self.etat(); e.libre() && e.home };
-        if ok {
-            self.cmd(json!(["gcode", ["G21 G90", "G53 G0 Z-1"]]));
-        }
+        self.trajet(false);
     }
-    /// Monte d'abord, puis va au-dessus du zéro X et Y de la pièce.
+    /// Monte d'abord, puis va au-dessus du zéro X et Y de la pièce, sans redescendre.
     pub fn aller_au_zero(&self) {
-        let ok = { let e = self.etat(); e.libre() && e.home };
-        if ok {
-            self.cmd(json!(["gcode", ["G21 G90", "G53 G0 Z-1", "G0 X0 Y0"]]));
+        self.trajet(true);
+    }
+    /// En déplacements « jog » : Stop les arrête net, sans alarme ni position perdue.
+    /// X et Y ne partent que si la fraise est vraiment arrivée en haut.
+    fn trajet(&self, zero: bool) {
+        let mut e = self.etat();
+        if !e.libre() || !e.home {
+            return;
         }
+        e.trajet = true;
+        drop(e);
+        self.a_part(move |l| {
+            l.cmd(json!(["gcode", "$J=G21G90G53Z-1F1000"]));
+            let (mut immobile, mut haut) = (Instant::now(), false);
+            // l'axe Z peut mettre 45 s à remonter toute sa course
+            l.attendre(90_000, |e| {
+                if e.mach != "Idle" {
+                    immobile = Instant::now();
+                }
+                haut = e.mach == "Idle" && e.mpos[2] > -1.2;
+                haut || !e.trajet || immobile.elapsed() > Duration::from_secs(3)
+            });
+            if !l.etat().trajet {
+                return;
+            }
+            if !haut {
+                let mut e = l.etat();
+                e.trajet = false;
+                return e.dire("La fraise n’est pas arrivée en haut. X et Y n’ont pas bougé.");
+            }
+            if zero {
+                l.cmd(json!(["gcode", "$J=G21G90X0Y0F1500"]));
+                l.attendre(1500, |e| e.mach == "Jog" || !e.trajet);
+                l.attendre(60_000, |e| e.mach != "Jog" || !e.trajet);
+            }
+            l.etat().trajet = false;
+        });
     }
     /// Donne le fichier à gSender, qui le montre aussi dans sa fenêtre. Ne démarre rien.
     pub fn charger(&self, a: Arc<Apercu>) {
