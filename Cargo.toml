@@ -1,6 +1,6 @@
 [package]
 name = "ecran-cnc"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 description = "Écran tactile de la CNC, à côté de gSender"
 publish = false

@@ -56,7 +56,8 @@ fn enveloppe(mut p: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
     h.extend(cote(&p));
     h
 }
-/// Retire les points presque alignés avec leurs voisins : un cercle garde une vingtaine de points.
+/// Retire les points presque alignés avec leurs voisins. Les arcs restent fins : à chaque angle marqué la CNC
+/// ralentirait, et le tour serait saccadé.
 fn alleger(mut h: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
     while h.len() > 4 {
         let n = h.len();
@@ -66,7 +67,7 @@ fn alleger(mut h: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
             (u[0] * v[1] - u[1] * v[0]).abs() / u[0].hypot(u[1]).max(1e-6)
         };
         let (i, e) = (0..n).map(|i| (i, ecart(i))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
-        if e > 0.5 && n <= 32 {
+        if e > 0.02 && n <= 600 {
             break;
         }
         h.remove(i);
@@ -190,7 +191,7 @@ pub fn lire(texte: &str) -> Fichier {
             if mode == 3 && tour <= 1e-6 {
                 tour += plein;
             }
-            let n = ((tour.abs() * r.sqrt() * 3.0).ceil() as usize).clamp(2, 64);
+            let n = ((tour.abs() * r.sqrt() * 4.0).ceil() as usize).clamp(2, 400);
             let mut q = a;
             for k in 1..=n {
                 let t = k as f64 / n as f64;
@@ -227,8 +228,8 @@ mod essais {
         assert_eq!(f.contour, [[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]]);
         // un cercle entier : son étendue vient de l'arc, pas des points écrits
         let c = lire("G90 G0 X64 Y0 Z5\nG1 Z-1\nG3 X64 Y0 I-64 J0").contour;
-        assert!((8..=32).contains(&c.len()), "{}", c.len());
-        assert!(c.iter().all(|p| (p[0].hypot(p[1]) - 64.0).abs() < 0.1));
+        assert!((100..=260).contains(&c.len()), "{}", c.len());
+        assert!(c.iter().all(|p| (p[0].hypot(p[1]) - 64.0).abs() < 0.01));
         assert!(c.iter().any(|p| p[1] < -63.0) && c.iter().any(|p| p[0] < -63.0));
         // un arc vertical (G18) reste sur sa ligne
         assert_eq!(lire("G90 G0 X0 Y0 Z0\nG18 G2 X10 Z0 I5 K0").contour, [[0.0, 0.0], [10.0, 0.0]]);

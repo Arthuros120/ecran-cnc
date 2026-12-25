@@ -12,11 +12,12 @@ la connexion de la CNC et ne change aucun réglage, sauf une limite de course me
 - **Connexion** : si aucune CNC n'est connectée dans gSender, liste ce qui est branché en USB et connecte celle qu'on touche.
 - **Fichiers** : liste des G-code du dossier personnel du Pi, les plus récents d'abord, avec aperçu du tracé avant de charger.
 - **Fonctions rapides** : roue de déplacement à 8 directions, fraise en haut, aller au zéro X et Y de la pièce (la fraise monte d'abord), avec Stop en route.
-- **Voir le contour** : avant de démarrer, la fraise, tout en haut, fait le tour de la zone à usiner (arcs compris). Refusé si le tour sort de la course de la machine. Stop en route.
+- **Voir le contour** : avant de démarrer, la fraise, tout en haut, fait le tour de la zone à usiner (arcs compris), sans s'arrêter en chemin. Refusé si le tour sort de la course de la machine. Stop en route.
 - **Limites de la machine** : mesure la course X, Y et Z avec le capteur de fin de course (essayé d'abord au doigt) ou à la main, puis propose la limite `$130`, `$131` ou `$132` avec 2 mm de marge. Les réglages changés pendant la mesure sont gardés dans `~/.config/ecran-cnc/calibrage-en-cours.json` et remis tout seuls si elle est interrompue.
 - **Téléphone et tablette** : un QR code ouvre gSender.
 - **Configurations** : versions numérotées des réglages, au format « Import » de gSender.
 - **Quitter vers le bureau** (dans Paramètres) : rend le petit écran au Raspberry Pi ; un bouton « Ouvrir l'écran CNC » y reste pour revenir.
+- **Écran de démarrage** : une fraise taille le nom de l'atelier. Il se lit dans `~/.config/ecran-cnc/enseigne.txt` : première ligne en grand, deuxième en dessous.
 - **Veille**, **paramètres** et **mises à jour automatiques**.
 
 Les boutons qui font bouger la machine se maintiennent 0,8 s. L'arrêt d'urgence de la machine reste la seule vraie sécurité.
@@ -42,7 +43,7 @@ et `dossiers` (liste des dossiers où chercher les G-code, à la place du dossie
 
 ## Publier une version
 
-Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.2.0` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.2.0`.
+Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.3.0` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.3.0`.
 GitHub compile pour le Pi et publie. L'écran cherche toutes les 6 heures ; il installe pendant la veille,
 jamais pendant un usinage ou une préparation. Il vérifie l'empreinte SHA-256 donnée par GitHub, lance la nouvelle version,
 et revient tout seul à la précédente si elle ne s'affiche pas. Seules ces deux versions restent sur la carte.

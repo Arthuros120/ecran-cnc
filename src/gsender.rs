@@ -25,6 +25,8 @@ pub struct Liaison {
 const PORT: u16 = 8000;
 /// La vitesse des cartes GRBL, et celle de gSender par défaut.
 const VITESSE: u32 = 115200;
+/// Lignes données d'avance à la carte. La file de GRBL en tient 15.
+const EN_AVANCE: usize = 14;
 
 /// L'adresse de ce Pi sur le réseau : gSender n'écoute que sur elle. Aucun paquet n'est envoyé.
 pub fn ip_locale() -> Option<IpAddr> {
@@ -81,10 +83,11 @@ impl Liaison {
         let _ = self.vers.send(format!("42{v}"));
     }
     pub(crate) fn cmd(&self, args: Value) {
-        let port = match &*self.etat() {
-            Etat { lien: true, port: Some(p), .. } => p.clone(),
-            _ => return,
-        };
+        self.cmd_si(&self.etat(), args);
+    }
+    /// Sans relâcher l'état : rien ne peut s'intercaler entre ce qu'on vient de lire et l'envoi.
+    fn cmd_si(&self, e: &Etat, args: Value) {
+        let Etat { lien: true, port: Some(port), .. } = e else { return };
         let mut v = vec![json!("command"), json!(port)];
         v.extend(args.as_array().cloned().unwrap_or_default());
         self.emettre(Value::Array(v));
@@ -267,16 +270,23 @@ impl Liaison {
         let trajet = std::mem::take(&mut self.etat().trajet);
         self.cmd(json!(["jog:cancel"]));
         if trajet {
-            // appuyé pile entre deux lignes du contour, le premier ordre peut arriver trop tôt
-            self.a_part(|l| {
-                for _ in 0..3 {
-                    thread::sleep(Duration::from_millis(200));
-                    if l.etat().mach == "Jog" {
-                        l.cmd(json!(["jog:cancel"]));
-                    }
-                }
-            });
+            self.freiner();
         }
+    }
+    /// La carte freine et vide sa file. Répété : une ligne déjà partie pouvait arriver juste après le premier ordre.
+    fn freiner(&self) {
+        self.a_part(|l| {
+            for _ in 0..6 {
+                {
+                    let e = l.etat();
+                    if e.trajet {
+                        return;
+                    }
+                    l.cmd_si(&e, json!(["jog:cancel"]));
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
     }
     pub fn zero_xy(&self) {
         if self.etat().libre() {
@@ -331,7 +341,8 @@ impl Liaison {
     }
     /// En déplacements « jog » : Stop les arrête net, sans alarme ni position perdue.
     /// X et Y ne partent que si la fraise est vraiment arrivée en haut.
-    /// Les lignes partent une par une : gSender enverrait la suite d'une liste même après Stop.
+    /// La carte a toujours quelques lignes d'avance, sinon elle s'arrêterait à chaque point ; jamais plus que
+    /// sa propre file, que Stop vide : gSender enverrait la suite d'une longue liste même après Stop.
     fn trajet(&self, points: Vec<[f64; 2]>, contour: bool) {
         let mut e = self.etat();
         if !e.libre() || !e.home {
@@ -351,21 +362,17 @@ impl Liaison {
                 e.trajet = false;
                 return e.dire("La fraise n’est pas arrivée en haut. X et Y n’ont pas bougé.");
             }
-            for (i, [x, y]) in points.iter().copied().enumerate() {
-                if !l.etat().trajet {
-                    return;
-                }
-                l.cmd(json!(["gcode", format!("$J=G21G90X{x}Y{y}F1500")]));
-                let fin = i + 1 == points.len();
-                let ok = l.arrivee(60_000, |e| (e.wpos[0] - x).hypot(e.wpos[1] - y) < 0.1 && (!fin || e.mach == "Idle"));
-                let mut e = l.etat();
-                if !e.trajet {
-                    return;
-                }
-                if !ok {
+            match l.enchainer(&points) {
+                Some(true) => {}
+                Some(false) => {
+                    let mut e = l.etat();
                     e.trajet = false;
-                    return e.dire("La machine s’est arrêtée en route. Regardez gSender.");
+                    e.dire("La machine s’est arrêtée en route. Regardez gSender.");
+                    drop(e);
+                    return l.freiner();
                 }
+                // Stop, ou ligne refusée par la carte : ce qui attend déjà ne doit pas partir
+                None => return l.freiner(),
             }
             let mut e = l.etat();
             e.trajet = false;
@@ -373,6 +380,45 @@ impl Liaison {
                 e.dire("Tour terminé. Si la fraise est restée au-dessus de la pièce, vous pouvez démarrer.");
             }
         });
+    }
+    /// Parcourt les points sans s'arrêter. Vrai : arrivé ; faux : machine immobile en chemin ; rien : arrêt demandé.
+    fn enchainer(&self, points: &[[f64; 2]]) -> Option<bool> {
+        let Some(&fin) = points.last() else { return Some(true) };
+        let mut route = vec![{ let w = self.etat().wpos; [w[0], w[1]] }];
+        route.extend(points);
+        // `fait` : le tronçon en cours ; `parti` : le nombre de lignes envoyées
+        let (mut fait, mut parti, mut bouge) = (0, 0, false);
+        let mut immobile = Instant::now();
+        loop {
+            {
+                let e = self.etat();
+                if !e.trajet {
+                    return None;
+                }
+                let ici = [e.wpos[0], e.wpos[1]];
+                let pres = |q: [f64; 2]| (ici[0] - q[0]).hypot(ici[1] - q[1]) < 0.1;
+                if e.mach != "Idle" {
+                    immobile = Instant::now();
+                    bouge |= parti > 0;
+                }
+                if parti == points.len() && e.mach == "Idle" && pres(fin) && (bouge || immobile.elapsed() > Duration::from_millis(1200)) {
+                    return Some(true);
+                }
+                if e.alarme.is_some() || immobile.elapsed() > Duration::from_secs(3) {
+                    return Some(false);
+                }
+                fait = avancee(&route[..=parti], fait, ici);
+                if e.mach == "Idle" && pres(route[parti]) {
+                    fait = parti;
+                }
+                while parti < points.len() && parti < fait + EN_AVANCE {
+                    let [x, y] = points[parti];
+                    self.cmd_si(&e, json!(["gcode", format!("$J=G21G90X{x}Y{y}F1500")]));
+                    parti += 1;
+                }
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
     }
     /// Attend d'être arrivé. Rend faux après Stop, ou si la machine reste immobile 3 s en chemin.
     pub(crate) fn arrivee(&self, ms: u64, la: impl Fn(&Etat) -> bool) -> bool {
@@ -482,6 +528,15 @@ fn ecrire(file: Receiver<String>, sortie: Arc<Mutex<Option<WebSocket<TcpStream>>
     }
 }
 
+/// Le premier tronçon de la route, à partir de `depuis`, qui passe par `p`. Sans réponse, on n'a pas avancé.
+fn avancee(route: &[[f64; 2]], depuis: usize, p: [f64; 2]) -> usize {
+    let ecart = |a: [f64; 2], b: [f64; 2]| {
+        let (u, v) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+        let t = ((u[0] * v[0] + u[1] * v[1]) / (u[0] * u[0] + u[1] * u[1]).max(1e-9)).clamp(0.0, 1.0);
+        (v[0] - t * u[0]).hypot(v[1] - t * u[1])
+    };
+    (depuis..route.len().saturating_sub(1)).find(|&i| ecart(route[i], route[i + 1]) < 0.05).unwrap_or(depuis)
+}
 fn ligne_jog(d: [f64; 3]) -> String {
     let axes: String = ['X', 'Y', 'Z'].iter().zip(d).filter(|x| x.1 != 0.0).map(|(a, v)| format!("{a}{v}")).collect();
     format!("$J=G21G91{axes}F{}", if d[2] != 0.0 { 100 } else { 1000 })
@@ -519,6 +574,20 @@ fn lire_json(url: &str) -> Option<Value> {
 #[cfg(test)]
 mod essais {
     use super::*;
+    #[test]
+    fn suivi_de_la_route() {
+        // un carré parcouru depuis son milieu, fermé sur son premier coin
+        let r = [[5.0, 5.0], [0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]];
+        assert_eq!(avancee(&r, 0, [2.0, 2.0]), 0);
+        // au premier coin, qui est aussi le dernier : le tour n'est pas fini
+        assert_eq!(avancee(&r, 0, [0.0, 0.0]), 0);
+        assert_eq!(avancee(&r, 0, [4.0, 0.0]), 1);
+        assert_eq!(avancee(&r, 1, [10.0, 6.0]), 2);
+        assert_eq!(avancee(&r, 3, [0.0, 0.0]), 4);
+        // hors de la route, ou route pas encore envoyée
+        assert_eq!(avancee(&r, 2, [50.0, 0.0]), 2);
+        assert_eq!(avancee(&r[..1], 0, [5.0, 5.0]), 0);
+    }
     #[test]
     fn lignes_et_envoi() {
         assert_eq!(ligne_jog([10.0, 0.0, 0.0]), "$J=G21G91X10F1000");

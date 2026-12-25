@@ -2,6 +2,7 @@
 
 mod base;
 pub mod bouton;
+mod enseigne;
 mod essai;
 mod limites;
 mod vues;
@@ -60,6 +61,7 @@ pub struct App {
     confirme: bool,
     kiosque: bool,
     avant_usinage: bool,
+    enseigne: Option<enseigne::Enseigne>,
 }
 
 const CHERCHER_MAJ: Duration = Duration::from_secs(6 * 3600);
@@ -94,6 +96,7 @@ impl App {
             confirme: false,
             kiosque,
             avant_usinage: false,
+            enseigne: enseigne::Enseigne::lire(),
         }
     }
 
@@ -227,7 +230,8 @@ impl eframe::App for App {
         }
         let o = (fenetre.size() - egui::vec2(800.0, 480.0)) / 2.0;
         let mut t = Toile { ui, o };
-        if self.veille.is_some() {
+        if self.vue_enseigne(&mut t, &e) {
+        } else if self.veille.is_some() {
             self.vue_veille(&mut t, f, &e);
         } else {
             self.vue(&mut t, f, &e);
