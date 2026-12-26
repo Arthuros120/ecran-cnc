@@ -45,9 +45,18 @@ pub fn lister(racines: &[PathBuf]) -> Vec<Entree> {
                 if niveau < PROFONDEUR && nom != "node_modules" {
                     pile.push_back((chemin, racine, niveau + 1));
                 }
-            } else if m.is_file() && (1..=TAILLE_MAX).contains(&m.len()) && chemin.extension().is_some_and(|e| EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x))) {
+            } else if m.is_file()
+                && (1..=TAILLE_MAX).contains(&m.len())
+                && chemin.extension().is_some_and(|e| EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+            {
                 let dossier = d.strip_prefix(racine).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-                r.push(Entree { chemin, nom, dossier, date: m.modified().unwrap_or(SystemTime::UNIX_EPOCH), taille: m.len() });
+                r.push(Entree {
+                    chemin,
+                    nom,
+                    dossier,
+                    date: m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    taille: m.len(),
+                });
             }
         }
     }
@@ -64,7 +73,9 @@ pub struct Apercu {
 }
 pub fn lire(entree: &Entree) -> Result<Apercu, String> {
     let mut octets = Vec::new();
-    std::fs::File::open(&entree.chemin).and_then(|f| f.take(TAILLE_MAX + 1).read_to_end(&mut octets)).map_err(|_| "Ce fichier ne se lit pas.")?;
+    std::fs::File::open(&entree.chemin)
+        .and_then(|f| f.take(TAILLE_MAX + 1).read_to_end(&mut octets))
+        .map_err(|_| "Ce fichier ne se lit pas.")?;
     if octets.is_empty() || octets.len() as u64 > TAILLE_MAX {
         return Err("Ce fichier est vide ou trop gros.".into());
     }
@@ -73,7 +84,12 @@ pub fn lire(entree: &Entree) -> Result<Apercu, String> {
     if contenu.trajet.is_empty() {
         return Err("Aucun déplacement trouvé dans ce fichier.".into());
     }
-    Ok(Apercu { entree: entree.clone(), empreinte: gcode::empreinte(&texte), octets: Arc::new(octets), contenu: Arc::new(contenu) })
+    Ok(Apercu {
+        entree: entree.clone(),
+        empreinte: gcode::empreinte(&texte),
+        octets: Arc::new(octets),
+        contenu: Arc::new(contenu),
+    })
 }
 /// Comme gSender lit les fichiers reçus : un octet, un caractère.
 pub fn latin1(o: &[u8]) -> String {
@@ -90,9 +106,9 @@ pub struct Explorateur {
 }
 impl Explorateur {
     /// Un fichier exporté pendant que la page est ouverte apparaît tout seul.
-    pub fn suivre(&self, racines: Vec<PathBuf>, reveil: &eframe::egui::Context) {
+    pub fn suivre(&self, racines: Vec<PathBuf>, reveil: &crate::Reveil) {
         let mut c = self.cherche.lock().unwrap();
-        reveil.request_repaint_after(Duration::from_secs(5));
+        reveil.dans(Duration::from_secs(5));
         if c.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
             return;
         }
@@ -101,13 +117,13 @@ impl Explorateur {
         std::thread::spawn(move || {
             let r = lister(&racines);
             *l.lock().unwrap() = Some(r);
-            reveil.request_repaint();
+            reveil.maintenant();
         });
     }
     pub fn liste(&self) -> Option<Vec<Entree>> {
         self.liste.lock().unwrap().clone()
     }
-    pub fn choisir(&self, e: &Entree, reveil: &eframe::egui::Context) {
+    pub fn choisir(&self, e: &Entree, reveil: &crate::Reveil) {
         *self.choix.lock().unwrap() = Some((e.chemin.clone(), None));
         let (c, e, reveil) = (self.choix.clone(), e.clone(), reveil.clone());
         std::thread::spawn(move || {
@@ -119,7 +135,7 @@ impl Explorateur {
                     *a = Some(r);
                 }
             }
-            reveil.request_repaint();
+            reveil.maintenant();
         });
     }
     pub fn choix(&self) -> Choix {
@@ -138,7 +154,12 @@ mod essais {
         std::fs::create_dir_all(d.join(".cache")).unwrap();
         let ecrire = |n: &str, t: &[u8], age: u64| {
             std::fs::write(d.join(n), t).unwrap();
-            std::fs::File::options().write(true).open(d.join(n)).unwrap().set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(d.join(n))
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(age))
+                .unwrap();
         };
         ecrire("gcode/Pièces/vieux.NC", b"G0 X0 Y0 Z5\nG1 Z-1\nG1 X9", 900);
         ecrire("neuf.gcode", b"(pi\xE8ce)\nG0 X0 Y0 Z5\nG1 Z-2\nG1 X9", 5);
@@ -148,7 +169,10 @@ mod essais {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&d, d.join("gcode/boucle")).unwrap();
         let l = lister(&[d.clone(), d.join("gcode")]);
-        assert_eq!(l.iter().map(|e| (e.nom.as_str(), e.dossier.as_str())).collect::<Vec<_>>(), [("neuf.gcode", ""), ("vieux.NC", "Pièces")]);
+        assert_eq!(
+            l.iter().map(|e| (e.nom.as_str(), e.dossier.as_str())).collect::<Vec<_>>(),
+            [("neuf.gcode", ""), ("vieux.NC", "Pièces")]
+        );
         let a = lire(&l[0]).unwrap();
         assert_eq!(a.contenu.zmin, Some(-2.0));
         assert_eq!(a.octets[3], 0xE8);

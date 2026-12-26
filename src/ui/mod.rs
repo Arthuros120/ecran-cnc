@@ -7,14 +7,14 @@ mod essai;
 mod limites;
 mod vues;
 
-use crate::configs::{self, Config, Version};
-use crate::etat::{Etat, Reglages};
-use crate::fichiers::Explorateur;
-use crate::gsender::Liaison;
-use crate::maj::{Maj, Suivi, REDEMARRER};
-use crate::reglages::Parametres;
 use crate::trois_d::{Atelier, Clip};
 use base::*;
+use ecran_cnc_coeur::configs::{self, Config, Version};
+use ecran_cnc_coeur::etat::{Etat, Reglages};
+use ecran_cnc_coeur::fichiers::Explorateur;
+use ecran_cnc_coeur::maj::{Maj, Suivi, REDEMARRER};
+use ecran_cnc_coeur::reglages::Parametres;
+use ecran_cnc_coeur::{Coeur, Commande, Reveil};
 use eframe::egui::{self, Align2, Rect, TextureId};
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,7 @@ pub enum Page {
     Telephone,
     Parametres,
     Limites,
+    Journal,
 }
 
 #[derive(Default)]
@@ -41,7 +42,9 @@ struct VueConfigs {
 }
 
 pub struct App {
-    l: Liaison,
+    /// Le cœur : l'état se lit, les actions se demandent. Rien d'autre ne passe.
+    coeur: Coeur,
+    reveil: Reveil,
     p: Parametres,
     maj: Maj,
     atelier: Option<Atelier>,
@@ -50,6 +53,10 @@ pub struct App {
     configs: VueConfigs,
     fichiers: Explorateur,
     page_fichiers: usize,
+    page_journal: usize,
+    journal_tel: bool,
+    /// La page du journal pour un téléphone, ouverte seulement pendant que son QR code est affiché.
+    service_journal: Option<ecran_cnc_coeur::journal::Service>,
     liste_demandee: Option<Instant>,
     autres_ports: bool,
     pas: f64,
@@ -74,17 +81,28 @@ impl App {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         essai::demarrer(ctx);
         let p = Parametres::lire();
-        let atelier = cc.gl.clone().and_then(|gl| Atelier::new(gl).map_err(|e| eprintln!("3D indisponible : {e}")).ok());
+        let reveil = {
+            let ctx = ctx.clone();
+            Reveil::new(
+                move |delai| if delai.is_zero() { ctx.request_repaint() } else { ctx.request_repaint_after(delai) },
+            )
+        };
+        let atelier =
+            cc.gl.clone().and_then(|gl| Atelier::new(gl).map_err(|e| eprintln!("3D indisponible : {e}")).ok());
         App {
-            l: if demo { Liaison::demo(ctx.clone()) } else { Liaison::ouvrir(p.gsender.clone(), ctx.clone()) },
+            coeur: if demo { Coeur::demo(reveil.clone()) } else { Coeur::ouvrir(p.gsender.clone(), reveil.clone()) },
             p,
-            maj: Maj::new(ctx.clone()),
+            maj: Maj::new(reveil.clone()),
+            reveil,
             atelier,
             page: Page::Accueil,
             retour: Page::Accueil,
             configs: VueConfigs::default(),
             fichiers: Explorateur::default(),
             page_fichiers: 0,
+            page_journal: 0,
+            journal_tel: false,
+            service_journal: None,
             liste_demandee: None,
             autres_ports: false,
             pas: 1.0,
@@ -111,14 +129,21 @@ impl App {
                 Ok(versions) => self.configs = VueConfigs { versions, ..Default::default() },
                 Err(_) => {
                     self.page = self.retour;
-                    self.l.etat().dire("Impossible de lire les configurations enregistrées.");
+                    self.dire("Impossible de lire les configurations enregistrées.");
                 }
             }
         }
     }
+    /// Demande une action au cœur.
+    pub(super) fn faire(&self, c: Commande) {
+        self.coeur.executer(c);
+    }
+    pub(super) fn dire(&self, texte: impl Into<String>) {
+        self.faire(Commande::Dire(texte.into()));
+    }
     fn garder_parametres(&mut self) {
         if self.p.ecrire().is_err() {
-            self.l.etat().dire("Les paramètres n’ont pas pu être enregistrés.");
+            self.dire("Les paramètres n’ont pas pu être enregistrés.");
         }
     }
     fn config_actuelle(e: &Etat) -> Option<Config> {
@@ -128,7 +153,14 @@ impl App {
     }
 
     /// Une scène 3D à la taille voulue. `None` si la 3D n'est pas disponible.
-    fn scene(&mut self, f: &mut eframe::Frame, ctx: &egui::Context, clip: Clip, q: Rect, e: &Etat) -> Option<TextureId> {
+    fn scene(
+        &mut self,
+        f: &mut eframe::Frame,
+        ctx: &egui::Context,
+        clip: Clip,
+        q: Rect,
+        e: &Etat,
+    ) -> Option<TextureId> {
         let ppp = ctx.pixels_per_point();
         let taille = [(q.width() * ppp).round() as i32, (q.height() * ppp).round() as i32];
         let t = ctx.input(|i| i.time) as f32;
@@ -149,7 +181,11 @@ impl App {
         if touche {
             self.touche = Instant::now();
         }
-        let occupee = e.usine() || !matches!(e.mach.as_str(), "" | "Idle" | "Sleep") || e.home_en_cours.is_some() || e.palpage.is_some() || e.calibrage.is_some();
+        let occupee = e.usine()
+            || !e.mach.au_repos()
+            || e.home_en_cours.is_some()
+            || e.palpage.is_some()
+            || e.calibrage.is_some();
         if occupee {
             self.touche = Instant::now();
             self.veille = None;
@@ -171,7 +207,7 @@ impl App {
     fn gerer_maj(&mut self, ctx: &egui::Context, e: &Etat) {
         if !self.confirme {
             if self.debut.elapsed() > Duration::from_secs(15) {
-                crate::maj::confirmer();
+                ecran_cnc_coeur::maj::confirmer();
                 self.confirme = true;
             } else {
                 ctx.request_repaint_after(Duration::from_secs(5));
@@ -197,7 +233,9 @@ impl App {
 
 /// Position de chaque axe, de 0 à 1. Le Home est à gauche, au fond, en haut.
 fn position(e: &Etat) -> [f32; 3] {
-    let course = |k: u32, d: f64| e.reglages.as_ref().and_then(|r| r.get(&k)?.parse::<f64>().ok()).filter(|v| *v > 1.0).unwrap_or(d);
+    let course = |k: u32, d: f64| {
+        e.reglages.as_ref().and_then(|r| r.get(&k)?.parse::<f64>().ok()).filter(|v| *v > 1.0).unwrap_or(d)
+    };
     let f = |i: usize, k: u32, d: f64| (e.mpos[i].abs() / course(k, d)).clamp(0.0, 1.0) as f32;
     [f(0, 130, 295.0), 1.0 - f(1, 131, 166.0), 1.0 - f(2, 132, 72.0)]
 }
@@ -217,7 +255,7 @@ impl eframe::App for App {
             ctx.set_zoom_factor(ctx.zoom_factor() * k);
             ctx.request_repaint();
         }
-        let e = self.l.etat().clone();
+        let e = self.coeur.etat();
         if e.usine() && !self.avant_usinage {
             self.page = Page::Accueil;
             self.configs.fige = None;

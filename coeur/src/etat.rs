@@ -17,6 +17,67 @@ pub const HORS_COURSE: &str = "Ça sort de la course de la machine. Décalez la 
 
 pub type Reglages = BTreeMap<u32, String>;
 
+/// L'état de la carte GRBL, sous les noms que GRBL lui donne.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Machine {
+    /// La carte n'a encore rien dit.
+    #[default]
+    Inconnue,
+    Idle,
+    Run,
+    Hold,
+    Jog,
+    Alarm,
+    Door,
+    Check,
+    Home,
+    Sleep,
+    /// Un état que cet écran ne connaît pas : la machine est alors tenue pour occupée.
+    Autre,
+}
+impl Machine {
+    fn lire(nom: &str) -> Self {
+        match nom {
+            "" => Machine::Inconnue,
+            "Idle" => Machine::Idle,
+            "Run" => Machine::Run,
+            "Hold" => Machine::Hold,
+            "Jog" => Machine::Jog,
+            "Alarm" => Machine::Alarm,
+            "Door" => Machine::Door,
+            "Check" => Machine::Check,
+            "Home" => Machine::Home,
+            "Sleep" => Machine::Sleep,
+            _ => Machine::Autre,
+        }
+    }
+    /// Rien ne bouge et rien n'est en attente : la veille et l'écran de démarrage sont permis.
+    pub fn au_repos(self) -> bool {
+        matches!(self, Machine::Inconnue | Machine::Idle | Machine::Sleep)
+    }
+}
+
+/// Où en est l'envoi du fichier par gSender (« workflow »).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Flux {
+    #[default]
+    Idle,
+    Running,
+    Paused,
+    /// Un état que cet écran ne connaît pas : compté comme un usinage en cours.
+    Autre,
+}
+impl Flux {
+    fn lire(nom: &str) -> Self {
+        match nom {
+            "idle" => Flux::Idle,
+            "running" => Flux::Running,
+            "paused" => Flux::Paused,
+            _ => Flux::Autre,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Palpage {
     pub lance_ici: bool,
@@ -47,14 +108,14 @@ pub struct Etat {
     pub connexion: Option<String>,
     pub lien: bool,
     pub port: Option<String>,
-    pub mach: String,
+    pub mach: Machine,
     pub sous: i64,
     pub alarme: Option<String>,
     pub mpos: [f64; 3],
     pub wpos: [f64; 3],
     pub wco: Option<[f64; 3]>,
     pub contact: bool,
-    pub flux: String,
+    pub flux: Flux,
     pub job: Travail,
     pub course: Option<f64>,
     pub fichier: Option<String>,
@@ -117,8 +178,33 @@ fn axes(v: &Value) -> Option<[f64; 3]> {
 }
 pub fn fr(n: f64, d: usize) -> String {
     let s = format!("{n:.d$}");
-    let s = if s.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') { s.trim_start_matches('-').to_string() } else { s };
+    let s = if s.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') {
+        s.trim_start_matches('-').to_string()
+    } else {
+        s
+    };
     s.replace('.', ",").replace('-', "\u{2212}")
+}
+
+/// Un fichier G-code reçu de gSender, lu et prêt à entrer dans l'état.
+#[derive(Default)]
+pub struct Lecture {
+    empreinte: u64,
+    contenu: Arc<Fichier>,
+    vide: bool,
+}
+impl Lecture {
+    /// Lit le fichier porté par un message « file:load » ou « file:fetch » ; rien pour les autres messages.
+    /// `connus` : des contenus déjà lus, avec leur empreinte, pour ne pas relire le même fichier.
+    pub fn faire(nom: &str, a: &[Value], connus: &[(u64, Arc<Fichier>)]) -> Option<Lecture> {
+        if !matches!(nom, "file:load" | "file:fetch") {
+            return None;
+        }
+        let g = a.first()?.as_str()?;
+        let empreinte = gcode::empreinte(g);
+        let contenu = connus.iter().find(|c| c.0 == empreinte && c.1.id != 0).map(|c| c.1.clone());
+        Some(Lecture { empreinte, contenu: contenu.unwrap_or_else(|| Arc::new(gcode::lire(g))), vide: g.is_empty() })
+    }
 }
 
 /// Commandes à envoyer à gSender après un message : nom puis arguments.
@@ -126,7 +212,7 @@ pub type Commandes = Vec<Value>;
 
 impl Etat {
     pub fn nouveau() -> Self {
-        Etat { flux: "idle".into(), ..Default::default() }
+        Etat::default()
     }
 
     pub fn dire(&mut self, t: impl Into<String>) {
@@ -147,24 +233,47 @@ impl Etat {
         };
     }
 
+    /// Reprendre la préparation à une étape déjà faite. Le Home (étape 0) ne se « reprend » pas : il se refait.
+    pub fn revenir_etape(&mut self, etape: u8) {
+        if (1..self.fait).contains(&etape) && self.libre() {
+            self.fait = etape;
+            self.essai_contact = 0;
+        }
+    }
+    /// « C'est fait ». Le Home et le palpage ne se valident pas à la main : c'est la machine qui les prouve.
+    pub fn etape_suivante(&mut self) {
+        if self.fait == 5 && self.contact {
+            return self.dire("La cale touche encore la fraise.");
+        }
+        if matches!(self.fait, 1 | 2 | 3 | 5) {
+            self.fait += 1;
+            self.essai_contact = 0;
+        }
+    }
+    /// Après une pièce terminée : le Home reste bon, le reste de la préparation est à refaire.
+    pub fn piece_suivante(&mut self) {
+        self.fini = None;
+        self.fait = if self.home { 1 } else { 0 };
+    }
+
     pub fn libre(&self) -> bool {
-        self.mach == "Idle" && self.flux == "idle" && !self.trajet
+        self.mach == Machine::Idle && self.flux == Flux::Idle && !self.trajet
     }
     /// Un déplacement que le bouton Stop peut arrêter.
     pub fn deplace(&self) -> bool {
-        self.mach == "Jog" || self.trajet
+        self.mach == Machine::Jog || self.trajet
     }
     pub fn usine(&self) -> bool {
-        self.flux != "idle"
+        self.flux != Flux::Idle
     }
 
-    fn charger(&mut self, gcode: Option<&str>, nom: Option<String>) {
-        let nom = gcode.filter(|g| !g.is_empty()).and(nom.or(Some("Sans nom".into())));
-        let empreinte = gcode.map(gcode::empreinte).unwrap_or_default();
+    fn charger(&mut self, lecture: Option<Lecture>, nom: Option<String>) {
+        let nom = lecture.as_ref().filter(|l| !l.vide).and(nom.or(Some("Sans nom".into())));
+        let Lecture { empreinte, contenu, .. } = lecture.unwrap_or_default();
         // un fichier refait sous le même nom compte aussi comme neuf
         let neuf = nom != self.fichier || empreinte != self.empreinte;
         self.empreinte = empreinte;
-        self.contenu = Arc::new(gcode.map(gcode::lire).unwrap_or_default());
+        self.contenu = contenu;
         self.fichier = nom;
         if neuf && !self.usine() {
             // autre fichier = autre fraise, on repalpe
@@ -174,17 +283,30 @@ impl Etat {
     }
 
     pub fn evenement(&mut self, nom: &str, a: &[Value]) -> Commandes {
+        let lecture = Lecture::faire(nom, a, &[]);
+        self.evenement_lu(nom, a, lecture)
+    }
+    /// Comme `evenement`, avec le fichier déjà lu par `Lecture::faire` : lire un gros fichier prend du temps,
+    /// et ne doit pas se faire pendant que l'état est verrouillé (l'écran et le bouton Stop l'attendraient).
+    pub fn evenement_lu(&mut self, nom: &str, a: &[Value], lecture: Option<Lecture>) -> Commandes {
         let rien = Value::Null;
         let arg = |i: usize| a.get(i).unwrap_or(&rien);
         let mut envoyer = Vec::new();
         match nom {
             "serialport:list" => {
-                let l = |i: usize, cnc| arg(i).as_array().into_iter().flatten().filter_map(move |p| Some(Peripherique { port: p["port"].as_str()?.into(), cnc })).collect::<Vec<_>>();
+                let l = |i: usize, cnc| {
+                    arg(i)
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(move |p| Some(Peripherique { port: p["port"].as_str()?.into(), cnc }))
+                        .collect::<Vec<_>>()
+                };
                 self.peripheriques = Some([l(0, true), l(1, false)].concat());
             }
             "serialport:close" => self.oublier_machine(),
-            "file:fetch" => self.charger(arg(0).as_str(), texte(&arg(1)["name"])),
-            "file:load" if arg(3) != "SECONDARY" => self.charger(arg(0).as_str(), texte(arg(2))),
+            "file:fetch" => self.charger(lecture, texte(&arg(1)["name"])),
+            "file:load" if arg(3) != "SECONDARY" => self.charger(lecture, texte(arg(2))),
             "file:unload" => self.charger(None, None),
             "controller:settings" => {
                 let s = &arg(1)["settings"];
@@ -192,19 +314,29 @@ impl Etat {
                 if c > 0.0 {
                     // $132 arrive en dernier : la liste est complète
                     self.course = Some(c);
-                    self.reglages = s.as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.strip_prefix('$')?.parse().ok()?, texte(v)?))).collect());
+                    self.reglages = s.as_object().map(|o| {
+                        o.iter().filter_map(|(k, v)| Some((k.strip_prefix('$')?.parse().ok()?, texte(v)?))).collect()
+                    });
                 }
             }
             "controller:state" => self.machine(&arg(1)["status"]),
             "homing:has-homed" => {
-                if vrai(arg(0)) && self.home_en_cours.is_none() && self.mach != "Alarm" && !self.home && !self.arret {
+                if vrai(arg(0))
+                    && self.home_en_cours.is_none()
+                    && self.mach != Machine::Alarm
+                    && !self.home
+                    && !self.arret
+                {
                     self.home = true;
                     self.fait = self.fait.max(1);
                 }
             }
             "serialport:read" => {
                 let l = arg(0).as_str().unwrap_or("").trim();
-                if l == "ok" && self.mach != "Alarm" && self.home_en_cours.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
+                if l == "ok"
+                    && self.mach != Machine::Alarm
+                    && self.home_en_cours.is_some_and(|t| t.elapsed() > Duration::from_millis(700))
+                {
                     self.home_en_cours = None;
                     self.home = true;
                     self.arret = false;
@@ -212,7 +344,11 @@ impl Etat {
                     // pendant le Home la carte ignore les demandes d'état ; gSender attendrait 5 s
                     envoyer.push(json!(["statusreport"]));
                 }
-                if let Some(z) = l.strip_prefix("[PRB:").and_then(|p| p.strip_suffix(":1]")).and_then(|p| p.split(',').nth(2)?.parse().ok()) {
+                if let Some(z) = l
+                    .strip_prefix("[PRB:")
+                    .and_then(|p| p.strip_suffix(":1]"))
+                    .and_then(|p| p.split(',').nth(2)?.parse().ok())
+                {
                     // palpage réussi, lancé d'ici ou depuis gSender
                     let p = self.palpage.get_or_insert_with(Default::default);
                     p.prb = Some(z);
@@ -236,7 +372,7 @@ impl Etat {
                     pause_erreur: texte(&r["err"]),
                 };
             }
-            "workflow:state" => self.travail(arg(0).as_str().unwrap_or("idle")),
+            "workflow:state" => self.travail(Flux::lire(arg(0).as_str().unwrap_or("idle"))),
             "error" => {
                 let e = arg(0);
                 let vraie_alarme = e["type"] == "ALARM" && texte(&e["code"]).is_some_and(|c| c.parse::<u32>().is_ok());
@@ -244,7 +380,7 @@ impl Etat {
                     // Home interrompu ou refusé : la machine reste à considérer en alarme
                     self.home_en_cours = None;
                     self.home = false;
-                    self.mach = "Alarm".into();
+                    self.mach = Machine::Alarm;
                     self.alarme = texte(&e["code"]).filter(|_| vraie_alarme).or(Some("?".into()));
                 }
                 if e.is_object() && e["type"] != "ALARM" {
@@ -269,12 +405,13 @@ impl Etat {
     }
 
     fn machine(&mut self, st: &Value) {
-        let nouveau = st["activeState"].as_str().unwrap_or("");
+        let nouveau = Machine::lire(st["activeState"].as_str().unwrap_or(""));
         // Home lancé depuis une alarme : gSender répète parfois l'ancien état juste après le départ.
         // Une vraie alarme passe d'abord par « error », qui efface `home_en_cours`.
-        let perime = nouveau == "Alarm" && self.home_en_cours.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
-        let nouveau = if perime { "Home" } else { nouveau };
-        let avant = std::mem::replace(&mut self.mach, nouveau.into());
+        let perime =
+            nouveau == Machine::Alarm && self.home_en_cours.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+        let nouveau = if perime { Machine::Home } else { nouveau };
+        let avant = std::mem::replace(&mut self.mach, nouveau);
         self.sous = num(&st["subState"]) as i64;
         self.mpos = axes(&st["mpos"]).unwrap_or(self.mpos);
         self.wpos = axes(&st["wpos"]).unwrap_or(self.wpos);
@@ -287,14 +424,14 @@ impl Etat {
                 c.capteur += 1;
             }
         }
-        if self.mach == "Home" && avant != "Home" {
+        if self.mach == Machine::Home && avant != Machine::Home {
             self.home_en_cours = Some(Instant::now());
             self.home = false;
             self.fait = 0;
             self.arret = false;
             self.fini = None;
         }
-        if self.mach == "Alarm" {
+        if self.mach == Machine::Alarm {
             self.alarme = texte(&st["alarmCode"]).or(Some("?".into()));
             self.home = false;
             self.fait = 0;
@@ -318,7 +455,7 @@ impl Etat {
     /// Le zéro Z posé doit correspondre à la cale de 1,6 mm.
     pub fn verifier_palpage(&mut self) {
         let Some(Palpage { prb: Some(prb), vu: Some(vu), .. }) = self.palpage else { return };
-        let (true, Some(wco)) = (self.mach == "Idle", self.wco) else { return };
+        let (true, Some(wco)) = (self.mach == Machine::Idle, self.wco) else { return };
         let cale = prb - wco[2];
         if (cale - CALE).abs() < 0.15 && vu.elapsed() > Duration::from_millis(600) {
             self.palpage = None;
@@ -330,12 +467,16 @@ impl Etat {
             self.palpage = None;
             self.essai_contact = 0;
             self.fait = self.fait.min(4);
-            self.dire(format!("Zéro Z faux : cale comptée à {} mm au lieu de {}. Palpez depuis cet écran.", fr(cale, 1), fr(CALE, 1)));
+            self.dire(format!(
+                "Zéro Z faux : cale comptée à {} mm au lieu de {}. Palpez depuis cet écran.",
+                fr(cale, 1),
+                fr(CALE, 1)
+            ));
         }
     }
 
-    fn travail(&mut self, w: &str) {
-        if self.usine() && w == "idle" {
+    fn travail(&mut self, w: Flux) {
+        if self.usine() && w == Flux::Idle {
             let j = &self.job;
             self.stop_en_cours = false;
             if j.fin > 0.0 && j.total > 0.0 && j.recu >= j.total {
@@ -346,14 +487,14 @@ impl Etat {
                 self.fait = 0;
             }
         }
-        if w == "running" {
+        if w == Flux::Running {
             self.fini = None;
             self.arret = false;
             self.palpage = None;
             // gSender passe avant tout : une mesure en attente est abandonnée
             self.calibrage = None;
         }
-        self.flux = w.into();
+        self.flux = w;
     }
 
     /// Course encore disponible sous le zéro pièce, en mm.
@@ -365,11 +506,15 @@ impl Etat {
     /// Texte à afficher, et vrai si le fichier descend trop bas.
     pub fn profondeur(&self) -> (String, bool) {
         let court = |n: f64| fr(n, 1).trim_end_matches(",0").to_string();
-        let Some(zmin) = self.contenu.zmin.filter(|_| self.fichier.is_some()) else { return ("Inconnue".into(), false) };
+        let Some(zmin) = self.contenu.zmin.filter(|_| self.fichier.is_some()) else {
+            return ("Inconnue".into(), false);
+        };
         let besoin = (-zmin).max(0.0);
         match self.reserve() {
             None => (format!("Il faut {} mm, à vérifier", court(besoin)), false),
-            Some(r) if besoin > r => (format!("Trop profond : il faut {} mm, il en reste {}", court(besoin), court(r)), true),
+            Some(r) if besoin > r => {
+                (format!("Trop profond : il faut {} mm, il en reste {}", court(besoin), court(r)), true)
+            }
             Some(r) => (format!("Il faut {} mm, il en reste {} : c’est bon", court(besoin), court(r)), false),
         }
     }
@@ -380,7 +525,8 @@ impl Etat {
     /// Vrai si un point, compté depuis le zéro pièce, dépasse la course X ou Y réglée dans la carte.
     pub fn hors_course(&self, points: &[[f64; 2]]) -> bool {
         let (Some(wco), Some(r)) = (self.wco, &self.reglages) else { return false };
-        let max = [130, 131].map(|k| r.get(&k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(f64::MAX));
+        let max =
+            [130, 131].map(|k| r.get(&k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(f64::MAX));
         points.iter().any(|p| (0..2).any(|i| (p[i] + wco[i]).abs() > max[i]))
     }
     pub fn empechement(&self) -> Option<&'static str> {
@@ -458,7 +604,10 @@ mod essais {
         assert!(e.arret && !e.home && e.fini.is_none());
         let mut e = pret();
         e.evenement("workflow:state", &[json!("running")]);
-        e.evenement("sender:status", &[json!({"name":"a.nc","total":10,"received":10,"startTime":1000,"finishTime":61000})]);
+        e.evenement(
+            "sender:status",
+            &[json!({"name":"a.nc","total":10,"received":10,"startTime":1000,"finishTime":61000})],
+        );
         e.evenement("workflow:state", &[json!("idle")]);
         assert_eq!(e.fini, Some(("a.nc".into(), 60000.0)));
         assert!(e.home);
@@ -467,7 +616,9 @@ mod essais {
     fn contact_avant_palpage() {
         let mut e = pret();
         e.fait = 4;
-        let c = |e: &mut Etat, p: bool| e.evenement("controller:state", &[json!("Grbl"), json!({"status":{"activeState":"Idle","probeActive":p}})]);
+        let c = |e: &mut Etat, p: bool| {
+            e.evenement("controller:state", &[json!("Grbl"), json!({"status":{"activeState":"Idle","probeActive":p}})])
+        };
         c(&mut e, false);
         assert_eq!(e.essai_contact, 0);
         c(&mut e, true);
@@ -477,9 +628,44 @@ mod essais {
         assert_eq!(e.palpage.unwrap().prb, Some(-57.5));
     }
     #[test]
+    fn etapes_a_la_main() {
+        let mut e = pret();
+        // ni le Home ni le palpage ne se valident à la main
+        for (avant, apres) in [(0, 0), (1, 2), (2, 3), (3, 4), (4, 4), (5, 6), (6, 6)] {
+            e.fait = avant;
+            e.etape_suivante();
+            assert_eq!(e.fait, apres);
+        }
+        e.fait = 5;
+        e.contact = true;
+        e.etape_suivante();
+        assert!(e.fait == 5 && e.avis.is_some());
+        // on ne revient que sur une étape déjà faite, jamais sur le Home, jamais machine occupée
+        e.fait = 4;
+        for (vers, apres) in [(0, 4), (4, 4), (5, 4), (2, 2)] {
+            e.revenir_etape(vers);
+            assert_eq!(e.fait, apres);
+            e.fait = 4;
+        }
+        e.trajet = true;
+        e.revenir_etape(2);
+        assert_eq!(e.fait, 4);
+        let mut e = pret();
+        e.fini = Some(("a.nc".into(), 1.0));
+        e.piece_suivante();
+        assert!(e.fini.is_none() && e.fait == 1);
+    }
+    #[test]
     fn peripheriques() {
         let mut e = Etat::nouveau();
-        e.evenement("serialport:list", &[json!([{"port":"/dev/ttyUSB0","manufacturer":"1a86","inuse":false}]), json!([{"port":"/dev/ttyAMA0"}, {}]), json!([])]);
+        e.evenement(
+            "serialport:list",
+            &[
+                json!([{"port":"/dev/ttyUSB0","manufacturer":"1a86","inuse":false}]),
+                json!([{"port":"/dev/ttyAMA0"}, {}]),
+                json!([]),
+            ],
+        );
         let l = e.peripheriques.clone().unwrap();
         assert_eq!(l.iter().map(|p| (p.nom(), p.cnc)).collect::<Vec<_>>(), [("ttyUSB0", true), ("ttyAMA0", false)]);
         e.oublier_machine();
@@ -494,10 +680,48 @@ mod essais {
         assert!(!e.peut_contour());
         e.reglages = Some([(130, "295".into()), (131, "166".into())].into());
         e.wco = Some([10.0, -105.0, -60.0]);
-        assert!(!e.hors_course(&[[0.0, -61.0]]) && e.hors_course(&[[0.0, 0.0], [0.0, -64.0]]) && e.hors_course(&[[290.0, 0.0]]));
+        assert!(
+            !e.hors_course(&[[0.0, -61.0]])
+                && e.hors_course(&[[0.0, 0.0], [0.0, -64.0]])
+                && e.hors_course(&[[290.0, 0.0]])
+        );
         e.trajet = true;
         e.evenement("error", &[json!({"type": "ERROR", "code": 15})]);
         assert!(!e.trajet);
+    }
+    #[test]
+    fn fichier_deja_lu() {
+        let mut e = pret();
+        let (texte, avant) = ("G90\nG0 X0 Y0 Z5\nG1 Z-2.5", e.contenu.clone());
+        // le même texte, déjà lu : pas de seconde lecture
+        let l = Lecture::faire("file:load", &[json!(texte)], &[(e.empreinte, avant.clone())]);
+        e.evenement_lu("file:load", &[json!(texte), json!(3), json!("a.nc")], l);
+        assert!(Arc::ptr_eq(&e.contenu, &avant) && e.fait == 6);
+        // un autre texte : lu, et la préparation recule
+        e.evenement("file:load", &[json!("G90\nG0 X0 Y0 Z5\nG1 Z-1"), json!(3), json!("a.nc")]);
+        assert!(!Arc::ptr_eq(&e.contenu, &avant) && e.contenu.zmin == Some(-1.0) && e.fait == 3);
+        assert!(Lecture::faire("controller:state", &[json!("G0 X1")], &[]).is_none());
+        // fichier vide ou retiré : plus de fichier
+        e.evenement("file:load", &[json!(""), json!(0), json!("vide.nc")]);
+        assert!(e.fichier.is_none());
+        e.evenement("file:load", &[json!("G0 X1 Y1 Z1"), json!(1), json!("b.nc")]);
+        e.evenement("file:unload", &[]);
+        assert!(e.fichier.is_none() && e.contenu.trajet.is_empty());
+    }
+    #[test]
+    fn etats_inconnus() {
+        let mut e = pret();
+        // un état de carte inconnu : ni libre, ni au repos
+        etat(&mut e, "Tool", 0.0, -60.0);
+        assert!(e.mach == Machine::Autre && !e.libre() && !e.mach.au_repos());
+        etat(&mut e, "Idle", 0.0, -60.0);
+        assert!(e.libre());
+        // un état d'envoi inconnu compte comme un usinage : Démarrer reste bloqué
+        e.evenement("workflow:state", &[json!("mystère")]);
+        assert!(e.usine() && !e.libre());
+        assert!(
+            Etat::default().mach == Machine::Inconnue && Etat::default().mach.au_repos() && !Etat::default().usine()
+        );
     }
     #[test]
     fn nombres() {
@@ -508,13 +732,15 @@ mod essais {
     /// Séquence relevée sur gSender : un vieil état « Alarm » arrive juste après le départ du Home.
     #[test]
     fn home_depuis_une_alarme() {
-        let etat = |e: &mut Etat, st: &str, code: Value| e.evenement("controller:state", &[json!("Grbl"), json!({"status": {"activeState": st, "alarmCode": code}})]);
+        let etat = |e: &mut Etat, st: &str, code: Value| {
+            e.evenement("controller:state", &[json!("Grbl"), json!({"status": {"activeState": st, "alarmCode": code}})])
+        };
         let depart = |e: &mut Etat| {
             etat(e, "Alarm", json!(1));
             etat(e, "Home", json!(1));
             e.evenement("error", &[json!({"type": "ALARM", "code": "Homing"})]);
             etat(e, "Alarm", json!("Homing"));
-            assert!(e.mach == "Home" && e.alarme.is_none() && !e.home);
+            assert!(e.mach == Machine::Home && e.alarme.is_none() && !e.home);
             e.home_en_cours = Instant::now().checked_sub(Duration::from_secs(1));
         };
         let mut e = Etat::default();

@@ -3,8 +3,10 @@
 //! Il demande à gSender de l'ouvrir seulement quand on touche la CNC dans la liste, et qu'aucune n'est connectée.
 //! Il charge un fichier seulement quand on le choisit à l'écran, machine au repos, et ne le démarre jamais avec.
 
-use crate::etat::{Etat, Palpage, CALE, DESCENTE, HORS_COURSE};
+use crate::etat::{Etat, Flux, Lecture, Machine, Palpage, CALE, DESCENTE, HORS_COURSE};
 use crate::fichiers::Apercu;
+use crate::journal::{changements, Journal, Resume};
+use crate::reveil::Reveil;
 use serde_json::{json, Value};
 use std::net::{IpAddr, TcpStream, UdpSocket};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -14,15 +16,25 @@ use std::time::{Duration, Instant};
 use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{client::client_with_config, Message, WebSocket};
 
+/// Un fichier déjà lu : son empreinte et son contenu.
+type Lu = (u64, Arc<crate::gcode::Fichier>);
+
 #[derive(Clone)]
 pub struct Liaison {
     etat: Arc<Mutex<Etat>>,
     adresse: Arc<Mutex<Option<String>>>,
     vers: Sender<String>,
-    reveil: eframe::egui::Context,
+    reveil: Reveil,
+    /// Le dernier fichier choisi à l'écran : gSender le renvoie juste après, inutile de le relire.
+    montre: Arc<Mutex<Option<Lu>>>,
+    pub(crate) journal: Arc<Mutex<Journal>>,
+    /// Vrai sans gSender : une machine simulée répond à sa place.
+    simulee: bool,
 }
 
-const PORT: u16 = 8000;
+/// Le port où gSender écoute.
+pub const PORT_GSENDER: u16 = 8000;
+const PORT: u16 = PORT_GSENDER;
 /// La vitesse des cartes GRBL, et celle de gSender par défaut.
 const VITESSE: u32 = 115200;
 /// Lignes données d'avance à la carte. La file de GRBL en tient 15.
@@ -36,39 +48,84 @@ pub fn ip_locale() -> Option<IpAddr> {
 }
 
 impl Liaison {
-    pub fn ouvrir(fixe: Option<String>, reveil: eframe::egui::Context) -> Self {
+    pub fn ouvrir(fixe: Option<String>, reveil: Reveil) -> Self {
         let (vers, file) = channel();
-        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil };
+        let l = Liaison {
+            etat: Arc::new(Mutex::new(Etat::nouveau())),
+            adresse: Default::default(),
+            vers,
+            reveil,
+            montre: Default::default(),
+            journal: Arc::new(Mutex::new(Journal::ouvrir(&crate::journal::chemin()))),
+            simulee: false,
+        };
         let sortie: Arc<Mutex<Option<WebSocket<TcpStream>>>> = Default::default();
         let (a, s) = (l.clone(), sortie.clone());
         thread::spawn(move || a.boucle(fixe, s));
         thread::spawn(move || ecrire(file, sortie));
-        let b = l.clone();
+        l.veiller();
+        l
+    }
+
+    /// Sans gSender : `machine` reçoit ce que l'écran envoie et répond à sa place.
+    pub fn simuler(reveil: Reveil, machine: impl FnOnce(Prise) + Send + 'static) -> Self {
+        let (vers, file) = channel();
+        let l = Liaison {
+            etat: Arc::new(Mutex::new(Etat::nouveau())),
+            adresse: Default::default(),
+            vers,
+            reveil,
+            montre: Default::default(),
+            journal: Default::default(),
+            simulee: true,
+        };
+        let prise = Prise { l: l.clone(), file };
+        thread::spawn(move || machine(prise));
+        l.veiller();
+        l
+    }
+    /// Les deux surveillances de fond, avec gSender comme avec une machine simulée : chercher la CNC et remettre
+    /// les réglages d'une mesure de limite interrompue, toutes les 2 s ; suivre un palpage, toutes les 300 ms.
+    fn veiller(&self) {
+        self.journal().noter(format!("Écran démarré, version {}.", env!("CARGO_PKG_VERSION")));
+        let j = self.clone();
+        thread::spawn(move || {
+            let mut avant = Resume::de(&j.etat());
+            loop {
+                thread::sleep(Duration::from_millis(200));
+                let apres = Resume::de(&j.etat());
+                let lignes = changements(&avant, &apres);
+                if !lignes.is_empty() {
+                    let mut journal = j.journal();
+                    lignes.into_iter().for_each(|l| journal.noter(l));
+                }
+                avant = apres;
+            }
+        });
+        let b = self.clone();
         thread::spawn(move || loop {
-            b.chercher_cnc();
+            if !b.simulee {
+                b.chercher_cnc();
+            }
             b.reprendre_calibrage();
             thread::sleep(Duration::from_secs(2));
         });
-        let c = l.clone();
+        let c = self.clone();
         thread::spawn(move || loop {
             thread::sleep(Duration::from_millis(300));
             let mut e = c.etat();
             if e.palpage.is_some() {
                 e.verifier_palpage();
                 drop(e);
-                c.reveil.request_repaint();
+                c.reveil.maintenant();
             }
         });
-        l
     }
-
-    /// Une fausse CNC, pour essayer l'écran sans machine.
-    pub fn demo(reveil: eframe::egui::Context) -> Self {
-        let (vers, file) = channel();
-        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil };
-        let d = l.clone();
-        thread::spawn(move || crate::demo::tourner(d.etat, file, d.reveil));
-        l
+    pub fn journal(&self) -> MutexGuard<'_, Journal> {
+        self.journal.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    pub fn reveiller(&self) {
+        self.reveil.maintenant();
     }
 
     pub fn etat(&self) -> MutexGuard<'_, Etat> {
@@ -97,7 +154,12 @@ impl Liaison {
         loop {
             let essais: Vec<String> = match &fixe {
                 Some(a) => vec![a.clone()],
-                None => ip_locale().map(|i| i.to_string()).into_iter().chain(["127.0.0.1".into()]).map(|h| format!("{h}:{PORT}")).collect(),
+                None => ip_locale()
+                    .map(|i| i.to_string())
+                    .into_iter()
+                    .chain(["127.0.0.1".into()])
+                    .map(|h| format!("{h}:{PORT}"))
+                    .collect(),
             };
             for a in essais {
                 if let Some(ws) = connecter(&a) {
@@ -109,7 +171,7 @@ impl Liaison {
                     (e.connexion, e.peripheriques) = (None, None);
                     e.oublier_machine();
                     drop(e);
-                    self.reveil.request_repaint();
+                    self.reveil.maintenant();
                 }
             }
             thread::sleep(Duration::from_secs(2));
@@ -140,13 +202,21 @@ impl Liaison {
                 self.connexion_finie(r);
             } else if let Some(Ok(Value::Array(v))) = t.strip_prefix("42").map(serde_json::from_str) {
                 let Some(nom) = v.first().and_then(Value::as_str) else { continue };
-                let commandes = self.etat().evenement(nom, &v[1..]);
+                // le fichier se lit avant de prendre le verrou ; celui qu'on vient de montrer n'est pas relu
+                let connus = {
+                    let e = self.etat();
+                    let mut c = vec![(e.empreinte, e.contenu.clone())];
+                    c.extend(self.montre.lock().unwrap().clone());
+                    c
+                };
+                let lecture = Lecture::faire(nom, &v[1..], &connus);
+                let commandes = self.etat().evenement_lu(nom, &v[1..], lecture);
                 for c in commandes {
                     self.cmd(c);
                 }
             }
             // gSender envoie beaucoup de messages : une image tous les 60 ms suffit
-            self.reveil.request_repaint_after(Duration::from_millis(60));
+            self.reveil.dans(Duration::from_millis(60));
         }
     }
 
@@ -169,7 +239,7 @@ impl Liaison {
             self.emettre(json!(["addclient", p]));
             self.emettre(json!(["file:fetch"]));
         }
-        self.reveil.request_repaint();
+        self.reveil.maintenant();
     }
 
     pub(crate) fn attendre(&self, ms: u64, mut cond: impl FnMut(&Etat) -> bool) -> bool {
@@ -188,7 +258,7 @@ impl Liaison {
         let l = self.clone();
         thread::spawn(move || {
             f(l.clone());
-            l.reveil.request_repaint();
+            l.reveil.maintenant();
         });
     }
     fn verifier(&self, cond: impl Fn(&Etat) -> bool + Send + 'static) {
@@ -231,17 +301,24 @@ impl Liaison {
         self.etat().connexion = None;
         self.a_part(move |l| {
             // gSender accepte aussi une carte muette : la CNC peut être éteinte et son USB alimenté par le Pi
-            let vivante = ok && l.attendre(6000, |e| !e.mach.is_empty());
+            let vivante = ok && l.attendre(6000, |e| e.mach != Machine::Inconnue);
             l.etat().dire(match (ok, vivante) {
                 (true, true) => "CNC connectée. Dans gSender, touchez aussi « Connect to CNC ».",
                 (true, false) => "La CNC ne répond pas. Vérifiez qu’elle est allumée.",
                 _ => "Connexion impossible. Vérifiez que la CNC est allumée.",
             });
         });
-        self.reveil.request_repaint();
+        self.reveil.maintenant();
     }
 
+    /// Depuis le repos, ou depuis une alarme pour en sortir. Jamais pendant un mouvement.
     pub fn home(&self) {
+        {
+            let mut e = self.etat();
+            if !(e.libre() || e.mach == Machine::Alarm) {
+                return e.dire("La machine est occupée.");
+            }
+        }
         self.a_part(|l| {
             let bloquee = matches!(&*l.etat(), Etat { alarme: Some(a), .. } if a != "Homing");
             if bloquee {
@@ -249,18 +326,23 @@ impl Liaison {
                 thread::sleep(Duration::from_millis(1200));
             }
             // Un capteur enfoncé loin du Home tromperait la CNC : elle croirait y être et pousserait plus loin.
-            let coince = { let e = l.etat(); (0..3).any(|i| e.capteurs[i] && e.mpos[i].abs() > 20.0) };
+            let coince = {
+                let e = l.etat();
+                (0..3).any(|i| e.capteurs[i] && e.mpos[i].abs() > 20.0)
+            };
             if coince {
-                return l.etat().dire("Un capteur est enfoncé à l’opposé du Home. Écartez l’axe à la main, puis recommencez.");
+                return l
+                    .etat()
+                    .dire("Un capteur est enfoncé à l’opposé du Home. Écartez l’axe à la main, puis recommencez.");
             }
             l.cmd(json!(["homing"]));
-            l.verifier(|e| e.home_en_cours.is_some() || e.home || e.mach == "Alarm");
+            l.verifier(|e| e.home_en_cours.is_some() || e.home || e.mach == Machine::Alarm);
         });
     }
     /// Un déplacement relatif. En diagonale, X et Y partent ensemble, en ligne droite.
     pub fn jog(&self, d: [f64; 3]) {
         let mut e = self.etat();
-        if e.usine() || e.trajet || !["Idle", "Jog"].contains(&e.mach.as_str()) {
+        if e.usine() || e.trajet || !matches!(e.mach, Machine::Idle | Machine::Jog) {
             return e.dire("La machine est occupée.");
         }
         drop(e);
@@ -310,7 +392,19 @@ impl Liaison {
         }
         e.palpage = Some(Palpage { lance_ici: true, ..Default::default() });
         drop(e);
-        self.cmd(json!(["gcode", ["G21 G91", format!("G38.2 Z-{d:.2} F100"), "G0 Z2", "G38.2 Z-3 F40", "G4 P0.15", format!("G10 L20 P0 Z{CALE}"), "G0 Z10", "G90"]]));
+        self.cmd(json!([
+            "gcode",
+            [
+                "G21 G91",
+                format!("G38.2 Z-{d:.2} F100"),
+                "G0 Z2",
+                "G38.2 Z-3 F40",
+                "G4 P0.15",
+                format!("G10 L20 P0 Z{CALE}"),
+                "G0 Z10",
+                "G90"
+            ]
+        ]));
     }
     /// Monte la fraise tout en haut.
     pub fn fraise_en_haut(&self) {
@@ -326,7 +420,8 @@ impl Liaison {
         if !e.peut_contour() {
             return;
         }
-        let mut p: Vec<[f64; 2]> = e.contenu.contour.iter().map(|p| p.map(|v| (v as f64 * 1000.0).round() / 1000.0)).collect();
+        let mut p: Vec<[f64; 2]> =
+            e.contenu.contour.iter().map(|p| p.map(|v| (v as f64 * 1000.0).round() / 1000.0)).collect();
         if e.hors_course(&p) {
             return e.dire(HORS_COURSE);
         }
@@ -353,7 +448,7 @@ impl Liaison {
         self.a_part(move |l| {
             l.cmd(json!(["gcode", "$J=G21G90G53Z-1F1000"]));
             // l'axe Z peut mettre 45 s à remonter toute sa course
-            let haut = l.arrivee(90_000, |e| e.mach == "Idle" && e.mpos[2] > -1.2);
+            let haut = l.arrivee(90_000, |e| e.mach == Machine::Idle && e.mpos[2] > -1.2);
             if !l.etat().trajet {
                 return;
             }
@@ -384,7 +479,10 @@ impl Liaison {
     /// Parcourt les points sans s'arrêter. Vrai : arrivé ; faux : machine immobile en chemin ; rien : arrêt demandé.
     fn enchainer(&self, points: &[[f64; 2]]) -> Option<bool> {
         let Some(&fin) = points.last() else { return Some(true) };
-        let mut route = vec![{ let w = self.etat().wpos; [w[0], w[1]] }];
+        let mut route = vec![{
+            let w = self.etat().wpos;
+            [w[0], w[1]]
+        }];
         route.extend(points);
         // `fait` : le tronçon en cours ; `parti` : le nombre de lignes envoyées
         let (mut fait, mut parti, mut bouge) = (0, 0, false);
@@ -397,18 +495,22 @@ impl Liaison {
                 }
                 let ici = [e.wpos[0], e.wpos[1]];
                 let pres = |q: [f64; 2]| (ici[0] - q[0]).hypot(ici[1] - q[1]) < 0.1;
-                if e.mach != "Idle" {
+                if e.mach != Machine::Idle {
                     immobile = Instant::now();
                     bouge |= parti > 0;
                 }
-                if parti == points.len() && e.mach == "Idle" && pres(fin) && (bouge || immobile.elapsed() > Duration::from_millis(1200)) {
+                if parti == points.len()
+                    && e.mach == Machine::Idle
+                    && pres(fin)
+                    && (bouge || immobile.elapsed() > Duration::from_millis(1200))
+                {
                     return Some(true);
                 }
                 if e.alarme.is_some() || immobile.elapsed() > Duration::from_secs(3) {
                     return Some(false);
                 }
                 fait = avancee(&route[..=parti], fait, ici);
-                if e.mach == "Idle" && pres(route[parti]) {
+                if e.mach == Machine::Idle && pres(route[parti]) {
                     fait = parti;
                 }
                 while parti < points.len() && parti < fait + EN_AVANCE {
@@ -424,7 +526,7 @@ impl Liaison {
     pub(crate) fn arrivee(&self, ms: u64, la: impl Fn(&Etat) -> bool) -> bool {
         let (mut immobile, mut ok) = (Instant::now(), false);
         self.attendre(ms, |e| {
-            if e.mach != "Idle" {
+            if e.mach != Machine::Idle {
                 immobile = Instant::now();
             }
             ok = la(e);
@@ -443,33 +545,48 @@ impl Liaison {
                 e.port.clone().unwrap_or_default()
             };
             let nom = nom_envoye(&a.entree.nom);
+            *l.montre.lock().unwrap() = Some((a.empreinte, a.contenu.clone()));
             let ok = match l.adresse() {
                 Some(adr) => envoyer_fichier(&adr, &port, &nom, &a.octets),
-                // démonstration : pas de gSender
-                None => {
-                    l.etat().evenement("file:load", &[json!(crate::fichiers::latin1(&a.octets)), json!(a.octets.len()), json!(nom)]);
-                    true
-                }
+                // pas de gSender : la machine simulée reçoit le fichier, et répond par « file:load »
+                None if l.simulee => l
+                    .vers
+                    .send(format!("42{}", json!([FICHIER_SIMULE, nom, crate::fichiers::latin1(&a.octets)])))
+                    .is_ok(),
+                None => false,
             };
             let ok = ok && l.attendre(8000, |e| e.empreinte == a.empreinte && e.fichier.as_deref() == Some(&nom));
-            l.etat().dire(if ok { format!("{nom} est chargé dans gSender.") } else { "gSender n’a pas chargé le fichier.".into() });
+            l.etat().dire(if ok {
+                format!("{nom} est chargé dans gSender.")
+            } else {
+                "gSender n’a pas chargé le fichier.".into()
+            });
         });
     }
     pub fn demarrer(&self) {
         let ok = self.etat().empechement().is_none();
         if ok {
             self.cmd(json!(["gcode:start"]));
-            self.verifier(|e| e.flux == "running");
+            self.verifier(|e| e.flux == Flux::Running);
         }
     }
     pub fn pause(&self) {
+        if !self.etat().usine() {
+            return;
+        }
         self.cmd(json!(["gcode:pause"]));
-        self.verifier(|e| e.flux == "paused" || e.flux == "idle");
+        self.verifier(|e| e.flux == Flux::Paused || e.flux == Flux::Idle);
     }
     pub fn reprendre(&self) {
+        if self.etat().flux != Flux::Paused {
+            return;
+        }
         self.cmd(json!(["gcode:resume"]));
     }
     pub fn continuer(&self) {
+        if !matches!(self.etat().mach, Machine::Hold | Machine::Door) {
+            return;
+        }
         self.cmd(json!(["cyclestart"]));
     }
     pub fn stop(&self) {
@@ -477,7 +594,7 @@ impl Liaison {
         if std::mem::replace(&mut e.stop_en_cours, true) {
             return;
         }
-        let en_marche = e.mach == "Run";
+        let en_marche = e.mach == Machine::Run;
         drop(e);
         self.a_part(move |l| {
             // On freine d'abord jusqu'à l'arrêt complet : couper en plein mouvement ferait perdre la position.
@@ -485,13 +602,13 @@ impl Liaison {
                 l.cmd(json!(["gcode:pause"]));
                 let mut calme = 0;
                 l.attendre(5000, |e| {
-                    let repos = e.mach == "Idle";
-                    calme = if repos || (e.mach == "Hold" && e.sous == 0) { calme + 1 } else { 0 };
+                    let repos = e.mach == Machine::Idle;
+                    calme = if repos || (e.mach == Machine::Hold && e.sous == 0) { calme + 1 } else { 0 };
                     calme > if repos { 12 } else { 1 }
                 });
             }
             l.cmd(json!(["gcode:stop", {"force": true}]));
-            let ok = l.attendre(3000, |e| e.flux == "idle");
+            let ok = l.attendre(3000, |e| e.flux == Flux::Idle);
             let mut e = l.etat();
             if !ok {
                 e.dire("La CNC n’a pas répondu. Utilisez l’arrêt d’urgence.");
@@ -507,6 +624,54 @@ impl Liaison {
         e.home = false;
         e.fait = 0;
         e.arret = true;
+    }
+}
+
+/// Trame envoyée à une machine simulée quand on charge un fichier : `[FICHIER_SIMULE, nom, texte]`.
+pub const FICHIER_SIMULE: &str = "ecran:fichier";
+
+/// Le côté « gSender » d'une machine simulée (voir `Coeur::simule`).
+pub struct Prise {
+    l: Liaison,
+    file: Receiver<String>,
+}
+impl Prise {
+    /// La trame suivante envoyée par l'écran, telle que gSender la recevrait : un tableau JSON dont le premier
+    /// élément est le nom (`["command", port, "homing"]`, `["open", port, {…}]`, `["list"]`,
+    /// `["ecran:fichier", nom, texte]`…). Rien si l'écran n'a rien envoyé. Ne bloque pas.
+    pub fn recevoir(&self) -> Option<Value> {
+        loop {
+            let t = self.file.try_recv().ok()?;
+            // « 42 » : un événement socket.io ; un numéro peut suivre, quand une réponse est attendue
+            let Some(corps) = t.strip_prefix("42") else { continue };
+            if let Ok(v @ Value::Array(_)) =
+                serde_json::from_str(corps.trim_start_matches(|c: char| c.is_ascii_digit()))
+            {
+                return Some(v);
+            }
+        }
+    }
+    /// Joue un événement comme gSender l'enverrait, puis envoie au port les commandes que l'état demande en retour.
+    pub fn emettre(&self, nom: &str, arguments: &[Value]) {
+        let connus: Vec<_> = self.l.montre.lock().unwrap().clone().into_iter().collect();
+        let lecture = Lecture::faire(nom, arguments, &connus);
+        let commandes = self.l.etat().evenement_lu(nom, arguments, lecture);
+        for c in commandes {
+            self.l.cmd(c);
+        }
+        self.l.reveil.maintenant();
+    }
+    /// L'état lui-même, pour poser `lien` et `port` ou regarder où en est la préparation.
+    /// À relâcher vite : l'interface attend ce verrou à chaque image.
+    pub fn etat(&self) -> MutexGuard<'_, Etat> {
+        self.l.etat()
+    }
+    /// Réponse à une trame « open » : `"[null]"` si la connexion est faite, `"[\"erreur\"]"` sinon.
+    pub fn connexion_finie(&self, reponse: &str) {
+        self.l.connexion_finie(reponse);
+    }
+    pub fn reveil(&self) -> &Reveil {
+        &self.l.reveil
     }
 }
 
@@ -543,7 +708,9 @@ fn ligne_jog(d: [f64; 3]) -> String {
 }
 /// gSender lit le nom comme du latin-1. Un guillemet ou un retour à la ligne couperait l'envoi.
 fn nom_envoye(n: &str) -> String {
-    n.chars().map(|c| if matches!(c, '"' | '\\' | '%') || c.is_control() || c as u32 > 0xFF { '_' } else { c }).collect()
+    n.chars()
+        .map(|c| if matches!(c, '"' | '\\' | '%') || c.is_control() || c as u32 > 0xFF { '_' } else { c })
+        .collect()
 }
 fn corps(port: &str, nom: &str, octets: &[u8]) -> (String, Vec<u8>) {
     let mut n = 0u64;

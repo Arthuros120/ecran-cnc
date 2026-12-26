@@ -28,7 +28,9 @@ pub enum Resultat {
 static VERROU: Mutex<()> = Mutex::new(());
 
 pub fn dossier() -> PathBuf {
-    std::env::var_os("CONFIGS_CNC").map(PathBuf::from).unwrap_or_else(|| crate::reglages::maison().join("configurations-cnc"))
+    std::env::var_os("CONFIGS_CNC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::reglages::maison().join("configurations-cnc"))
 }
 
 pub fn versions(d: &Path) -> io::Result<Vec<Version>> {
@@ -36,7 +38,10 @@ pub fn versions(d: &Path) -> io::Result<Vec<Version>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
         r => r?,
     };
-    j.lines().filter(|l| !l.trim().is_empty()).map(|l| lire(l).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "journal illisible"))).collect()
+    j.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| lire(l).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "journal illisible")))
+        .collect()
 }
 fn lire(l: &str) -> Option<Version> {
     let v: Value = serde_json::from_str(l).ok()?;
@@ -45,7 +50,11 @@ fn lire(l: &str) -> Option<Version> {
         date: v["date"].as_str()?.into(),
         fichier: v["fichier"].as_str()?.into(),
         config: Config {
-            reglages: v["reglages"].as_object()?.iter().map(|(k, v)| Some((k.strip_prefix('$')?.parse().ok()?, v.as_str()?.to_string()))).collect::<Option<_>>()?,
+            reglages: v["reglages"]
+                .as_object()?
+                .iter()
+                .map(|(k, v)| Some((k.strip_prefix('$')?.parse().ok()?, v.as_str()?.to_string())))
+                .collect::<Option<_>>()?,
             zero: v["zero"].is_object().then(|| [num(&v["zero"]["x"]), num(&v["zero"]["y"])]),
         },
     })
@@ -162,7 +171,13 @@ mod essais {
     #[test]
     fn versions_numerotees() {
         let d = std::env::temp_dir().join(format!("cnc-{}", std::process::id()));
-        let mut c = Config { reglages: (100..120).map(|k| (k, "1.000".to_string())).chain([(20, "1".into()), (22, "1".into())]).collect(), zero: Some([145.0, -20.5]) };
+        let mut c = Config {
+            reglages: (100..120)
+                .map(|k| (k, "1.000".to_string()))
+                .chain([(20, "1".into()), (22, "1".into())])
+                .collect(),
+            zero: Some([145.0, -20.5]),
+        };
         assert!(matches!(enregistrer(&d, &c, "2026-12-25T11:02").unwrap(), Resultat::Enregistree(1)));
         assert!(matches!(enregistrer(&d, &c, "2026-12-25T11:03").unwrap(), Resultat::DejaLa));
         c.reglages.insert(112, "120.000".into());
@@ -170,7 +185,10 @@ mod essais {
         let v = versions(&d).unwrap();
         assert_eq!(v.len(), 2);
         assert_eq!(v[1].fichier, "config-002_2026-12-26_09h05.json");
-        assert_eq!(ecarts(&v[0].config, &v[1].config), vec![["Vitesse maxi Z ($112)".to_string(), "1".into(), "120".into()]]);
+        assert_eq!(
+            ecarts(&v[0].config, &v[1].config),
+            vec![["Vitesse maxi Z ($112)".to_string(), "1".into(), "120".into()]]
+        );
         let t = read_to_string(d.join(&v[1].fichier)).unwrap();
         assert!(t.find("$22").unwrap() < t.find("$20").unwrap());
         assert_eq!(quand(&v[0].date), "25 déc. 2026, 11h02");

@@ -35,7 +35,10 @@ mod plein {
         BOUTONS.lock().unwrap().get_or_insert_default().insert(id.into(), (r, actif, Instant::now()));
     }
     fn souris(p: Pos2, pressed: bool) -> Vec<Event> {
-        vec![Event::PointerMoved(p), Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]
+        vec![
+            Event::PointerMoved(p),
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+        ]
     }
     pub fn entrees(i: &mut egui::RawInput) {
         i.events.append(&mut FILE.lock().unwrap());
@@ -48,7 +51,22 @@ mod plein {
                 if quoi == "liste" {
                     let recent = Instant::now() - Duration::from_millis(5500);
                     let b = BOUTONS.lock().unwrap();
-                    let b: Vec<_> = b.iter().flatten().filter(|b| b.1 .2 > recent).map(|(n, (r, actif, t))| serde_json::json!([n, r.min.x, r.min.y, r.width(), r.height(), actif, t.elapsed().as_millis() as u64])).collect();
+                    let b: Vec<_> = b
+                        .iter()
+                        .flatten()
+                        .filter(|b| b.1 .2 > recent)
+                        .map(|(n, (r, actif, t))| {
+                            serde_json::json!([
+                                n,
+                                r.min.x,
+                                r.min.y,
+                                r.width(),
+                                r.height(),
+                                actif,
+                                t.elapsed().as_millis() as u64
+                            ])
+                        })
+                        .collect();
                     println!("liste {}", serde_json::json!(b));
                     continue;
                 }
@@ -59,7 +77,8 @@ mod plein {
                 ctx.request_repaint();
                 std::thread::sleep(Duration::from_millis(120));
                 let avant = Instant::now() - Duration::from_secs(2);
-                let q = BOUTONS.lock().unwrap().as_ref().and_then(|b| b.get(id).copied()).filter(|b| b.1 && b.2 > avant);
+                let q =
+                    BOUTONS.lock().unwrap().as_ref().and_then(|b| b.get(id).copied()).filter(|b| b.1 && b.2 > avant);
                 let Some((r, ..)) = q else {
                     println!("absent {id}");
                     continue;

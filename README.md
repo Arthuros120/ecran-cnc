@@ -16,6 +16,7 @@ la connexion de la CNC et ne change aucun réglage, sauf une limite de course me
 - **Limites de la machine** : mesure la course X, Y et Z avec le capteur de fin de course (essayé d'abord au doigt) ou à la main, puis propose la limite `$130`, `$131` ou `$132` avec 2 mm de marge. Les réglages changés pendant la mesure sont gardés dans `~/.config/ecran-cnc/calibrage-en-cours.json` et remis tout seuls si elle est interrompue.
 - **Téléphone et tablette** : un QR code ouvre gSender.
 - **Configurations** : versions numérotées des réglages, au format « Import » de gSender.
+- **Journal de bord** (dans Paramètres) : connexions, coupures, alarmes et usinages, datés ; un QR code l'ouvre en texte sur un téléphone, le temps que l'écran du journal est affiché.
 - **Quitter vers le bureau** (dans Paramètres) : rend le petit écran au Raspberry Pi ; un bouton « Ouvrir l'écran CNC » y reste pour revenir.
 - **Écran de démarrage** : une fraise taille l'enseigne « Hamelin Engineering ». Un appui le passe.
 - **Veille**, **paramètres** et **mises à jour automatiques**.
@@ -43,21 +44,39 @@ et `dossiers` (liste des dossiers où chercher les G-code, à la place du dossie
 
 ## Publier une version
 
-Changer `version` dans `Cargo.toml` (et `Cargo.lock`), pousser, puis créer la version `v2.3.1` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.3.1`.
+Changer `version` dans `[workspace.package]` de `Cargo.toml` (un seul endroit pour les deux paquets), lancer `cargo build`
+pour mettre `Cargo.lock` à jour, noter la version dans `CHANGELOG.md`, pousser, puis créer la version `v2.3.1` dans « Releases » sur GitHub, ou envoyer l'étiquette `v2.3.1`.
 GitHub compile pour le Pi et publie. L'écran cherche toutes les 6 heures ; il installe pendant la veille,
 jamais pendant un usinage ou une préparation. Il vérifie l'empreinte SHA-256 donnée par GitHub, lance la nouvelle version,
 et revient tout seul à la précédente si elle ne s'affiche pas. Seules ces deux versions restent sur la carte.
 
 ## Développer
 
+Deux paquets, séparés comme dans une application Tauri : le **cœur** sait et commande, l'**interface** dessine et demande.
+L'interface lit une copie de l'état (`Coeur::etat`), demande par `Coeur::executer(Commande)` et se fait réveiller (`Reveil`).
+
 | Dossier | Rôle |
 | --- | --- |
-| `src/etat.rs` | ce que l'écran sait de la machine, sans réseau, testé |
-| `src/gsender.rs` | liaison socket.io et commandes |
-| `src/fichiers.rs` | recherche et lecture des fichiers G-code |
-| `src/ui/` | les écrans |
+| `coeur/` | le cœur : état, liaison avec gSender, règles de sécurité, G-code, mises à jour. Aucune bibliothèque graphique |
+| `coeur/tests/commandes.rs` | essais des règles de sécurité, sans écran ni machine |
+| `src/ui/` | l'interface ; `src/ui/vues/` a un fichier par écran |
 | `src/trois_d/` | formes, scènes et rendu 3D |
+| `outils/parcours.py` | une séance complète sur l'écran en démonstration, bouton par bouton |
 | `outils/cuire_modele.py` | fabrique `src/trois_d/cnc.bin`, le modèle 3D de la machine, depuis l’export de la CAO |
-| `src/maj.rs`, `installation/lancer.sh` | mises à jour et retour en arrière |
+| `installation/` | installation sur le Pi, lancement et retour à la version précédente |
+
+À lire : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SECURITE.md](docs/SECURITE.md), [CHANGELOG.md](CHANGELOG.md).
+
+Avant de pousser, ce que GitHub vérifie à chaque pull request :
+
+```
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --features essai -- -D warnings
+cargo test --workspace
+cargo build --features essai && python3 outils/parcours.py target/debug/ecran-cnc
+```
+
+La dernière ligne demande un écran (ou `xvfb-run`). L'option `essai` ajoute le pilotage par l'entrée standard
+(`liste`, `tap <bouton>`, `tenir <bouton> <ms>`) ; elle n'est pas dans le programme publié.
 
 Police Barlow : licence OFL, voir `polices/OFL.txt`.

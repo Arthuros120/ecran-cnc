@@ -516,12 +516,21 @@ dependencies = [
 
 [[package]]
 name = "ecran-cnc"
-version = "2.3.1"
+version = "2.4.0"
 dependencies = [
  "chrono",
+ "ecran-cnc-coeur",
  "eframe",
  "glam",
  "qrcodegen",
+ "serde_json",
+]
+
+[[package]]
+name = "ecran-cnc-coeur"
+version = "2.4.0"
+dependencies = [
+ "chrono",
  "serde_json",
  "sha2",
  "tungstenite",

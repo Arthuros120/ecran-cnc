@@ -59,7 +59,12 @@ pub struct Matiere {
     pub motif: Motif,
 }
 const fn m(c: u32, metal: f32, rugueux: f32, motif: Motif) -> Matiere {
-    Matiere { couleur: [(c >> 16 & 255) as f32 / 255.0, (c >> 8 & 255) as f32 / 255.0, (c & 255) as f32 / 255.0], metal, rugueux, motif }
+    Matiere {
+        couleur: [(c >> 16 & 255) as f32 / 255.0, (c >> 8 & 255) as f32 / 255.0, (c & 255) as f32 / 255.0],
+        metal,
+        rugueux,
+        motif,
+    }
 }
 use Motif::*;
 const NOIR: Matiere = m(0x262B31, 0.35, 0.42, Uni);
@@ -131,7 +136,17 @@ fn lis(a: f32, b: f32, t: f32) -> f32 {
 
 impl Scene {
     fn vide(clip: Clip, oeil: [f32; 3], vise: [f32; 3], soleil: [f32; 3], etendue: f32) -> Self {
-        Scene { noeuds: vec![Pose { parent: None, fixe: Mat4::IDENTITY, visible: true }], objets: vec![], formes: vec![], oeil: oeil.into(), vise: vise.into(), soleil: Vec3::from(soleil).normalize(), etendue, n: Noms::default(), clip }
+        Scene {
+            noeuds: vec![Pose { parent: None, fixe: Mat4::IDENTITY, visible: true }],
+            objets: vec![],
+            formes: vec![],
+            oeil: oeil.into(),
+            vise: vise.into(),
+            soleil: Vec3::from(soleil).normalize(),
+            etendue,
+            n: Noms::default(),
+            clip,
+        }
     }
     fn groupe(&mut self, parent: Noeud, m: Mat4) -> Noeud {
         self.noeuds.push(Pose { parent: Some(parent), fixe: m, visible: true });
@@ -212,7 +227,8 @@ impl Scene {
         // tourne sur l'axe de la broche
         let b = self.groupe(z, t(0.0, 0.0, modele::AXE));
         let tour = self.groupe(b, t(0.0, 0.0, -modele::AXE));
-        for (n, g) in [(0, Groupe::Fixe), (table, Groupe::Table), (x, Groupe::X), (z, Groupe::Z), (tour, Groupe::Tour)] {
+        for (n, g) in [(0, Groupe::Fixe), (table, Groupe::Table), (x, Groupe::X), (z, Groupe::Z), (tour, Groupe::Tour)]
+        {
             self.mailles(n, g, |_| true);
         }
         self.pose(0, f::sol(700.0), m(0, 0.0, 1.0, Sol), t(0.0, -4.0, 0.0));
@@ -232,13 +248,23 @@ impl Scene {
             self.pose(g, f::boite(26.0, 4.0, 8.0, 1.5), ACIER, t(14.0, 3.2 * s, 0.0) * Mat4::from_rotation_z(0.12 * s));
         }
         self.boite(g, 24.0, 13.0, 11.0, ROUGE, 36.0, 0.0, 0.0, 4.0);
-        self.pose(g, f::cable(&[[48., 0., 0.], [62., 2., 2.], [74., -10., 8.], [84., -34., 14.], [110., -44., 22.]], 2.0), ROUGE, Mat4::IDENTITY);
+        self.pose(
+            g,
+            f::cable(&[[48., 0., 0.], [62., 2., 2.], [74., -10., 8.], [84., -34., 14.], [110., -44., 22.]], 2.0),
+            ROUGE,
+            Mat4::IDENTITY,
+        );
         g
     }
     fn cale(&mut self) -> Noeud {
         let g = self.groupe(0, Mat4::IDENTITY);
         self.boite(g, 44.0, 3.0, 30.0, JAUNE, 0.0, 1.5, 0.0, 0.8);
-        self.pose(g, f::cable(&[[-20., 2., 4.], [-34., 6., 8.], [-52., 2., 14.], [-80., 1.5, 22.]], 1.6), NOIR, Mat4::IDENTITY);
+        self.pose(
+            g,
+            f::cable(&[[-20., 2., 4.], [-34., 6., 8.], [-52., 2., 14.], [-80., 1.5, 22.]], 1.6),
+            NOIR,
+            Mat4::IDENTITY,
+        );
         g
     }
 
@@ -308,7 +334,12 @@ impl Scene {
                 let e = s.groupe(0, t(0.0, 47.0, 0.0));
                 for i in 0..8 {
                     let a = i as f32 / 8.0 * TAU + 0.2;
-                    s.pose(e, f::cylindre(1.3, 1.3, 9.0), PLAT, Mat4::from_rotation_y(-a) * t(16.0, 0.0, 0.0) * Mat4::from_rotation_z(FRAC_PI_2));
+                    s.pose(
+                        e,
+                        f::cylindre(1.3, 1.3, 9.0),
+                        PLAT,
+                        Mat4::from_rotation_y(-a) * t(16.0, 0.0, 0.0) * Mat4::from_rotation_z(FRAC_PI_2),
+                    );
                 }
                 s.n.autres = vec![c, e];
                 s
@@ -365,7 +396,14 @@ impl Scene {
             }
             Clip::Zero => {
                 let v = lis(0.05, 0.55, k) - lis(0.94, 1.0, k);
-                self.mettre(b, t(-55.0 + 62.0 * (1.0 - v), 60.0 - 11.0 * lis(0.55, 0.75, k) * (1.0 - lis(0.92, 1.0, k)), 40.0 - 46.0 * (1.0 - v)));
+                self.mettre(
+                    b,
+                    t(
+                        -55.0 + 62.0 * (1.0 - v),
+                        60.0 - 11.0 * lis(0.55, 0.75, k) * (1.0 - lis(0.92, 1.0, k)),
+                        40.0 - 46.0 * (1.0 - v),
+                    ),
+                );
                 let s = 1.0 + if (0.72..0.94).contains(&k) { 0.22 * (k * PI * 6.0).sin().max(0.0) } else { 0.0 };
                 self.mettre(a[0], t(-55.0, 19.8, 40.0) * Mat4::from_scale(Vec3::splat(s)));
             }
@@ -380,7 +418,10 @@ impl Scene {
             }
             Clip::Contact => {
                 let v = lis(0.1, 0.4, k) - lis(0.7, 0.95, k);
-                self.mettre(a[0], t(-34.0 * (1.0 - v), 28.0 + 17.0 * v, 10.0 * (1.0 - v)) * Mat4::from_rotation_z(0.16 * (1.0 - v)));
+                self.mettre(
+                    a[0],
+                    t(-34.0 * (1.0 - v), 28.0 + 17.0 * v, 10.0 * (1.0 - v)) * Mat4::from_rotation_z(0.16 * (1.0 - v)),
+                );
                 self.voir(a[1], k > 0.4 && k < 0.7);
             }
             Clip::Palper => {
@@ -389,7 +430,10 @@ impl Scene {
                 self.voir(a[0], k < 0.5);
                 self.mettre(a[0], t(-32.0, 72.0 - 19.0 * v, 0.0) * Mat4::from_rotation_z(PI));
                 self.voir(a[1], k > 0.5 && k < 0.66);
-                self.mettre(a[1], t(0.0, 22.0, 0.0) * Mat4::from_scale(Vec3::new(1.0 + (k - 0.5) * 5.0, 1.0, 1.0 + (k - 0.5) * 5.0)));
+                self.mettre(
+                    a[1],
+                    t(0.0, 22.0, 0.0) * Mat4::from_scale(Vec3::new(1.0 + (k - 0.5) * 5.0, 1.0, 1.0 + (k - 0.5) * 5.0)),
+                );
             }
             Clip::Retirer => {
                 let (v, d) = (lis(0.08, 0.42, k), lis(0.48, 0.85, k));

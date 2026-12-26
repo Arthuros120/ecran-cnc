@@ -4,7 +4,7 @@
 //! écrites dans un fichier : si l'écran, gSender ou le Pi s'arrête en route, elles sont remises à la reprise.
 //! Les butées logicielles ($20) restent actives, avec une limite à peine agrandie : jamais de course libre.
 
-use crate::etat::{fr, Etat, Reglages};
+use crate::etat::{fr, Etat, Machine, Reglages};
 use crate::gsender::Liaison;
 use serde_json::json;
 use std::path::PathBuf;
@@ -70,7 +70,11 @@ fn nombre(r: &Reglages, k: u32) -> Option<f64> {
 }
 /// Vrai si la carte a bien ces valeurs.
 fn conformes(r: &Option<Reglages>, voulu: &[(u32, String)]) -> bool {
-    r.as_ref().is_some_and(|r| voulu.iter().all(|(k, v)| matches!((nombre(r, *k), v.trim().parse::<f64>()), (Some(a), Ok(b)) if (a - b).abs() < 0.002)))
+    r.as_ref().is_some_and(|r| {
+        voulu
+            .iter()
+            .all(|(k, v)| matches!((nombre(r, *k), v.trim().parse::<f64>()), (Some(a), Ok(b)) if (a - b).abs() < 0.002))
+    })
 }
 /// Sens de l'axe en partant du Home, d'après $23. Rien si le Home n'est pas la position 0.
 pub fn sens(e: &Etat, axe: usize) -> Option<f64> {
@@ -82,7 +86,11 @@ pub fn sens(e: &Etat, axe: usize) -> Option<f64> {
 /// Où l'axe a vraiment touché. La carte le dit après sa remise à zéro ; si sa réponse est hors du
 /// dernier pas, on garde le début de ce pas : la limite sera plus courte, jamais plus longue.
 fn point_de_contact(lu: f64, avant: f64, but: f64) -> f64 {
-    if (avant - 0.3..=but + 0.3).contains(&lu) { lu } else { avant }
+    if (avant - 0.3..=but + 0.3).contains(&lu) {
+        lu
+    } else {
+        avant
+    }
 }
 fn limite(mesure: f64) -> f64 {
     ((mesure - MARGE) * 2.0).floor() / 2.0
@@ -131,14 +139,26 @@ impl Liaison {
         if a_remettre() {
             return e.dire("Une mesure interrompue est en train d’être annulée. Réessayez dans un instant.");
         }
-        let (Some(ancien), Some(sens)) = (e.reglages.as_ref().and_then(|r| nombre(r, 130 + axe as u32)), sens(&e, axe)) else {
+        let (Some(ancien), Some(sens)) = (e.reglages.as_ref().and_then(|r| nombre(r, 130 + axe as u32)), sens(&e, axe))
+        else {
             return e.dire("Cet axe ne peut pas être mesuré depuis l’écran.");
         };
         e.avis = None;
         let etape = if a_l_oeil { Etape::Pret } else { Etape::Essai };
         // gSender ne redit rien tant que rien ne change : on part de l’état connu
         let capteur = !e.capteurs[axe] as u8;
-        e.calibrage = Some(Calibrage { axe, etape, a_l_oeil, ancien, sens, capteur, verifie: false, au_bout: false, mesure: 0.0, nouveau: 0.0 });
+        e.calibrage = Some(Calibrage {
+            axe,
+            etape,
+            a_l_oeil,
+            ancien,
+            sens,
+            capteur,
+            verifie: false,
+            au_bout: false,
+            mesure: 0.0,
+            nouveau: 0.0,
+        });
         drop(e);
         if a_l_oeil {
             return;
@@ -147,7 +167,11 @@ impl Liaison {
         self.a_part(move |l| {
             let fini = l.regler_un_moment(axe, false).and_then(|()| {
                 l.attendre(180_000, |e| e.calibrage.as_ref().is_none_or(|c| c.capteur == 3));
-                if l.etat().calibrage.is_none() { Err("") } else { l.remettre() }
+                if l.etat().calibrage.is_none() {
+                    Err("")
+                } else {
+                    l.remettre()
+                }
             });
             l.conclure(fini, Etape::Essai, Etape::Pret);
         });
@@ -225,7 +249,13 @@ impl Liaison {
         if !a_remettre() {
             return;
         }
-        let repos = |e: &Etat| e.calibrage.is_none() && !e.trajet && !e.usine() && e.port.is_some() && matches!(e.mach.as_str(), "Idle" | "Alarm");
+        let repos = |e: &Etat| {
+            e.calibrage.is_none()
+                && !e.trajet
+                && !e.usine()
+                && e.port.is_some()
+                && matches!(e.mach, Machine::Idle | Machine::Alarm)
+        };
         if !repos(&self.etat()) {
             return;
         }
@@ -243,7 +273,7 @@ impl Liaison {
         continuer()?;
         self.cmd(json!(["gcode", "M5"]));
         self.cmd(json!(["gcode", "$J=G21G90G53Z-1F1000"]));
-        let haut = self.arrivee(90_000, |e| e.alarme.is_some() || (e.mach == "Idle" && e.mpos[2] > -1.2));
+        let haut = self.arrivee(90_000, |e| e.alarme.is_some() || (e.mach == Machine::Idle && e.mpos[2] > -1.2));
         continuer()?;
         if self.etat().alarme.is_some() {
             return Err(EN_ALARME);
@@ -257,7 +287,8 @@ impl Liaison {
         // jusqu'ici, la limite actuelle a déjà été vérifiée
         let depart = (c.ancien - DOUCEMENT).max(place(&self.etat()));
         aller(depart, 1000);
-        let arrive = self.arrivee(120_000, |e| e.alarme.is_some() || (e.mach == "Idle" && (place(e) - depart).abs() < 0.1));
+        let arrive = self
+            .arrivee(120_000, |e| e.alarme.is_some() || (e.mach == Machine::Idle && (place(e) - depart).abs() < 0.1));
         continuer_ou_alarme(&self.etat())?;
         let (mut avant, mut but) = (0.0, depart);
         if !arrive {
@@ -271,7 +302,7 @@ impl Liaison {
                 }
                 // l'utilisateur avance avec les boutons, jusqu'au bout ou jusqu'au capteur
                 self.attendre(15 * 60_000, |e| {
-                    if e.mach == "Idle" {
+                    if e.mach == Machine::Idle {
                         avant = place(e);
                     }
                     but = avant + 1.0;
@@ -288,7 +319,9 @@ impl Liaison {
                         return Err("Le capteur n’a pas été touché. Mesurez cet axe à la main.");
                     }
                     aller(but, 200);
-                    let ok = self.arrivee(8000, |e| e.alarme.is_some() || (e.mach == "Idle" && (place(e) - but).abs() < 0.05));
+                    let ok = self.arrivee(8000, |e| {
+                        e.alarme.is_some() || (e.mach == Machine::Idle && (place(e) - but).abs() < 0.05)
+                    });
                     continuer_ou_alarme(&self.etat())?;
                     if alarme(&self.etat()) {
                         break;
@@ -313,7 +346,7 @@ impl Liaison {
             let vu = self.attendre(2500, |e| e.capteurs[i]);
             let lu = place(&self.etat());
             self.cmd(json!(["unlock"]));
-            if !self.attendre(3000, |e| e.mach == "Idle") {
+            if !self.attendre(3000, |e| e.mach == Machine::Idle) {
                 return Err("La CNC reste bloquée. Éteignez-la et écartez l’axe du capteur à la main.");
             }
             if !vu {
@@ -327,7 +360,10 @@ impl Liaison {
         // s'écarter du capteur avant tout Home : un capteur resté enfoncé fausserait le Home
         let recul = bout - 4.0;
         aller(recul, 200);
-        let libre = self.arrivee(30_000, |e| e.alarme.is_some() || (e.mach == "Idle" && (place(e) - recul).abs() < 1.5)) && self.etat().alarme.is_none() && self.attendre(1500, |e| !e.capteurs[i]);
+        let libre = self
+            .arrivee(30_000, |e| e.alarme.is_some() || (e.mach == Machine::Idle && (place(e) - recul).abs() < 1.5))
+            && self.etat().alarme.is_none()
+            && self.attendre(1500, |e| !e.capteurs[i]);
         continuer()?;
         if !libre {
             return Err("L’axe ne s’est pas écarté du capteur. Écartez-le à la main avant de refaire le Home.");
@@ -341,15 +377,23 @@ impl Liaison {
         }
         self.cmd(json!(["homing"]));
         let debut = Instant::now();
-        let ok = self.attendre(120_000, |e| e.home || !e.trajet || (e.alarme.as_deref().is_some_and(|a| a != "Homing") && debut.elapsed() > Duration::from_secs(3)));
-        if ok && self.etat().home { Ok(()) } else { Err("Le Home n’a pas abouti. Refaites-le, puis recommencez la mesure.") }
+        let ok = self.attendre(120_000, |e| {
+            e.home
+                || !e.trajet
+                || (e.alarme.as_deref().is_some_and(|a| a != "Homing") && debut.elapsed() > Duration::from_secs(3))
+        });
+        if ok && self.etat().home {
+            Ok(())
+        } else {
+            Err("Le Home n’a pas abouti. Refaites-le, puis recommencez la mesure.")
+        }
     }
 
     /// Un pas à l'œil. Près du bout, jamais plus d'un mm à la fois.
     pub fn avancer_a_l_oeil(&self, pas: f64) {
         let e = self.etat();
         let Some(c) = e.calibrage.clone().filter(|c| c.etape == Etape::Oeil) else { return };
-        if e.mach != "Idle" {
+        if e.mach != Machine::Idle {
             return;
         }
         let ici = e.mpos[c.axe] * c.sens;
@@ -361,7 +405,9 @@ impl Liaison {
     /// Enregistre la limite choisie dans la carte, après relecture.
     pub fn enregistrer_limite(&self) {
         let mut e = self.etat();
-        let Some(c) = e.calibrage.take().filter(|c| c.etape == Etape::Resultat && c.nouveau <= c.maximum()) else { return };
+        let Some(c) = e.calibrage.take().filter(|c| c.etape == Etape::Resultat && c.nouveau <= c.maximum()) else {
+            return;
+        };
         if !e.libre() {
             e.calibrage = Some(c);
             return e.dire("La machine est occupée.");
@@ -405,7 +451,18 @@ mod essais {
         assert_eq!(point_de_contact(75.4, 75.0, 76.0), 75.4);
         // réponse absurde après la remise à zéro : on garde le côté sûr
         assert_eq!(point_de_contact(0.0, 75.0, 76.0), 75.0);
-        let mut c = Calibrage { axe: 2, etape: Etape::Resultat, a_l_oeil: false, ancien: 72.0, sens: -1.0, capteur: 3, verifie: true, au_bout: false, mesure: 75.4, nouveau: 73.0 };
+        let mut c = Calibrage {
+            axe: 2,
+            etape: Etape::Resultat,
+            a_l_oeil: false,
+            ancien: 72.0,
+            sens: -1.0,
+            capteur: 3,
+            verifie: true,
+            au_bout: false,
+            mesure: 75.4,
+            nouveau: 73.0,
+        };
         for _ in 0..9 {
             c.ajuster(0.5);
         }
@@ -417,6 +474,10 @@ mod essais {
         assert_eq!([0, 1, 2].map(|i| sens(&e, i)), [Some(1.0), Some(-1.0), Some(-1.0)]);
         e.mpos = [-290.0, 0.0, 0.0];
         assert_eq!(sens(&e, 0), None);
-        assert!(conformes(&e.reglages, &[(23, "1.000".into())]) && !conformes(&e.reglages, &[(21, "1".into())]) && !conformes(&None, &[]));
+        assert!(
+            conformes(&e.reglages, &[(23, "1.000".into())])
+                && !conformes(&e.reglages, &[(21, "1".into())])
+                && !conformes(&None, &[])
+        );
     }
 }
