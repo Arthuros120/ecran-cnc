@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Lire les guides
+    url: https://arthuros120.github.io/ecran-cnc/comment-ca-marche.html
+    about: Installation, utilisation, sécurité.
+  - name: Signaler une faille en privé
+    url: https://github.com/Arthuros120/ecran-cnc/security/policy
+    about: Si quelqu'un peut commander la machine à votre insu, ne le publiez pas ici.
+  - name: Une question sur gSender lui-même
+    url: https://forum.sienci.com/c/gsender/
+    about: Le forum de Sienci Labs, en anglais.

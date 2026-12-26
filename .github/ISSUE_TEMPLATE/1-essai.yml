@@ -1,0 +1,41 @@
+name: J'ai essayé sur ma CNC
+description: Ce qui marche et ce qui ne marche pas sur votre machine.
+title: "Essai : "
+body:
+  - type: input
+    id: machine
+    attributes:
+      label: Votre machine
+      placeholder: Marque, modèle, carte et version de GRBL
+    validations: { required: true }
+  - type: input
+    id: pi
+    attributes:
+      label: Raspberry Pi et petit écran
+      placeholder: Pi 4, 4 Go, écran DSI de 7 pouces
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Écran 2.6.0, gSender 1.6.6
+    validations: { required: true }
+  - type: checkboxes
+    id: marche
+    attributes:
+      label: Ce qui a marché sur la vraie machine
+      options:
+        - label: Installation
+        - label: Home
+        - label: Déplacement avec la roue
+        - label: Palpage du Z
+        - label: Contour
+        - label: Usinage complet
+        - label: Pause, puis reprise
+        - label: Arrêt
+  - type: textarea
+    id: recit
+    attributes:
+      label: Racontez
+      description: Ce qui a bloqué, surpris, ou bien marché. Les réglages que vous avez dû changer.
+    validations: { required: true }

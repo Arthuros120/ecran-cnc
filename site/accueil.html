@@ -1,0 +1,93 @@
+<main id="contenu">
+<section class="ouverture">
+<div class="large">
+<h1>Un second écran pour gSender</h1>
+<p class="chapeau">gSender pilote la CNC. Cet écran tactile se pose à côté et demande une seule chose à la fois, du Home à la pièce terminée.</p>
+</div>
+<div class="large etabli" id="seance">
+<div class="pose">
+<div class="cadre"><img id="vue" src="images/seance/accueil.webp" width="1600" height="960" alt="L’accueil de l’écran : la machine en 3D, sa position, et un gros bouton « Préparer l’usinage »."></div>
+<p class="cote" aria-hidden="true"><span>800 × 480</span></p>
+</div>
+<div class="consigne" aria-live="polite">
+<p class="compte" id="compte"></p>
+<h2 id="etape">De vraies captures de l’écran</h2>
+<p id="explication">Faites une séance entière avec JavaScript activé, ou lisez le guide <a href="utiliser.html">Usiner une pièce</a>.</p>
+<p id="geste" class="geste"></p>
+</div>
+</div>
+</section>
+
+<section class="large deux">
+<div>
+<h2>À côté de gSender, jamais à sa place</h2>
+<p>L’écran se branche sur gSender comme un client de plus. C’est gSender qui parle à la carte de la machine, lit le fichier et l’envoie. Si l’écran s’arrête, gSender continue.</p>
+<p><a href="comment-ca-marche.html">Comprendre comment ça marche</a></p>
+</div>
+<ol class="chaine">
+<li><strong>Votre doigt</strong><span>touche ou maintient un bouton</span></li>
+<li class="nous"><strong>Écran CNC</strong><span>vérifie que c’est permis, puis demande</span></li>
+<li><strong>gSender</strong><span>envoie les commandes et le fichier</span></li>
+<li><strong>Carte GRBL</strong><span>fait bouger la machine</span></li>
+</ol>
+</section>
+
+<section class="etats" aria-labelledby="t-etats">
+<h2 id="t-etats" class="large">La couleur du fond dit ce que fait la machine</h2>
+<div class="bandes">
+<figure class="vert"><img src="images/seance/usinage.webp" width="1600" height="960" loading="lazy" alt="Écran vert « Usinage en cours » avec l’avancement en pour cent, le tracé, Pause et Arrêter."><figcaption><strong>Elle usine</strong>L’avancement, le tracé, et Pause à portée de main.</figcaption></figure>
+<figure class="jaune"><img src="images/seance/pause.webp" width="1600" height="960" loading="lazy" alt="Écran jaune « En pause » avec les boutons Reprendre et Arrêter."><figcaption><strong>Elle attend</strong>La position est gardée. La broche peut encore tourner.</figcaption></figure>
+<figure class="rouge"><img src="images/alarme.webp" width="1600" height="960" loading="lazy" alt="Écran rouge « Alarme » : ce qui s’est passé, puis trois choses à faire dans l’ordre."><figcaption><strong>Elle s’est arrêtée</strong>Ce qui s’est passé, puis quoi faire, dans l’ordre.</figcaption></figure>
+</div>
+</section>
+
+<section class="large refus">
+<h2>Ce que l’écran refuse de faire</h2>
+<ul>
+<li><strong>Démarrer trop tôt.</strong> Il manque une étape, ou le fichier sort de la course de la machine : le bouton reste bloqué.</li>
+<li><strong>Bouger sur un appui par erreur.</strong> Un bouton qui lance un mouvement important se maintient 0,8 seconde.</li>
+<li><strong>Palper sans contact vérifié.</strong> Il faut d’abord toucher la fraise avec la cale, au doigt.</li>
+<li><strong>Se mettre à jour pendant le travail.</strong> Une nouvelle version s’installe en veille, et l’ancienne revient si elle ne s’affiche pas.</li>
+</ul>
+<p>Ces règles aident à ne pas se tromper. L’arrêt d’urgence de la machine reste la seule vraie sécurité. <a href="securite.html">Lire les règles et leurs limites</a></p>
+</section>
+
+<section class="jumeau">
+<div class="large deux">
+<div>
+<h2>Essayez-le sans machine</h2>
+<p>Le programme contient une fausse CNC en 3D : carte GRBL simulée, capteurs, cale de palpage, pièce de bois qui se creuse. Elle ne peut pas atteindre une vraie machine.</p>
+<pre><code>git clone {{depot}}
+cd ecran-cnc
+cargo run --release -- --jumeau</code></pre>
+<p><a href="essayer.html">Installer Rust et lancer la fausse CNC</a></p>
+</div>
+<video controls preload="none" poster="images/jumeau.webp" width="1600" height="588" src="images/jumeau.mp4" aria-label="Le jumeau numérique usine une pièce : l’écran à gauche, la fausse CNC en 3D à droite. Vidéo sans son."></video>
+</div>
+</section>
+
+<section class="large route" aria-labelledby="t-route">
+<h2 id="t-route">De la carte vide à la première pièce</h2>
+<ol>
+<li><a href="comment-ca-marche.html">Comment ça marche</a><span>Le matériel qu’il faut et le rôle de chacun.</span></li>
+<li><a href="raspberry-pi.html">Préparer le Raspberry Pi</a><span>Système, réseau, petit écran.</span></li>
+<li><a href="gsender.html">Installer gSender</a><span>Connexion, réglages, accès par le réseau local.</span></li>
+<li><a href="installer.html">Installer l’écran</a><span>Le programme, son lancement, le retour en arrière.</span></li>
+<li><a href="utiliser.html">Usiner une pièce</a><span>Une séance complète, étape par étape.</span></li>
+</ol>
+</section>
+
+<section class="aide">
+<div class="large deux">
+<div>
+<h2>Votre CNC compte</h2>
+<p>Une seule machine réelle a servi jusqu’ici, une LUNYEE 3018 Pro Ultra. Dire ce qui marche ou non sur la vôtre fait déjà avancer le projet, sans écrire une ligne de code.</p>
+</div>
+<ul class="actions">
+<li><a href="{{depot}}/issues/new/choose">Raconter un essai ou signaler un problème</a></li>
+<li><a href="contribuer.html">Proposer un changement</a></li>
+</ul>
+</div>
+</section>
+</main>
+<script src="seance.js"></script>
