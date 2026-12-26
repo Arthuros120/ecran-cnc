@@ -118,6 +118,7 @@ pub struct Resume {
     flux: Flux,
     fichier: Option<String>,
     home: bool,
+    /// Nom du fichier terminé et durée de l'usinage, en millisecondes.
     fini: Option<(String, f64)>,
     avis: Option<String>,
 }
@@ -182,7 +183,7 @@ pub fn changements(a: &Resume, b: &Resume) -> Vec<String> {
     }
     if a.fini != b.fini {
         if let Some((f, s)) = &b.fini {
-            l.push(format!("Usinage terminé : {f}, en {}.", duree(*s)));
+            l.push(format!("Usinage terminé : {f}, en {}.", duree(*s / 1000.0)));
         }
     }
     if a.avis != b.avis {
@@ -249,7 +250,7 @@ mod tests {
         let pause = Resume { flux: Flux::Paused, ..marche.clone() };
         assert_eq!(changements(&marche, &pause), ["Usinage en pause."]);
         assert_eq!(changements(&pause, &marche), ["Usinage repris."]);
-        let fini = Resume { flux: Flux::Idle, fini: Some(("a.nc".into(), 754.0)), ..marche.clone() };
+        let fini = Resume { flux: Flux::Idle, fini: Some(("a.nc".into(), 754_000.0)), ..marche.clone() };
         assert_eq!(changements(&marche, &fini), ["Usinage terminé : a.nc, en 13 min."]);
         let arrete = Resume { flux: Flux::Idle, ..marche.clone() };
         assert_eq!(changements(&marche, &arrete), ["Usinage arrêté avant la fin : a.nc."]);

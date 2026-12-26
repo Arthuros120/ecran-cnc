@@ -529,6 +529,12 @@ impl Etat {
             [130, 131].map(|k| r.get(&k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(f64::MAX));
         points.iter().any(|p| (0..2).any(|i| (p[i] + wco[i]).abs() > max[i]))
     }
+    /// Vrai si la zone usinée par le fichier, posée au zéro pièce, sort de la course X ou Y.
+    /// Sans zéro pièce ou sans réglages lus dans la carte, rien n'est refusé : la carte garde ses propres limites.
+    pub fn trop_large(&self) -> bool {
+        self.fichier.is_some()
+            && self.hors_course(&self.contenu.contour.iter().map(|p| p.map(f64::from)).collect::<Vec<_>>())
+    }
     pub fn empechement(&self) -> Option<&'static str> {
         if self.fichier.is_none() {
             Some("Aucun fichier")
@@ -536,6 +542,8 @@ impl Etat {
             Some("Préparation à finir")
         } else if self.profondeur().1 {
             Some("Fichier trop profond")
+        } else if self.trop_large() {
+            Some("Fichier trop large")
         } else if !self.libre() {
             Some("La machine bouge")
         } else {

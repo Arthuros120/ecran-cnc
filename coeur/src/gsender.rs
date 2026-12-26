@@ -320,7 +320,12 @@ impl Liaison {
             }
         }
         self.a_part(|l| {
-            let bloquee = matches!(&*l.etat(), Etat { alarme: Some(a), .. } if a != "Homing");
+            // Une alarme pendant un envoi : gSender garde le fichier « en cours ». Sans l'arrêter d'abord,
+            // il reprendrait l'envoi au milieu du fichier dès que la carte répond de nouveau.
+            let bloquee = {
+                let e = l.etat();
+                e.alarme.as_deref().is_some_and(|a| a != "Homing" || e.usine())
+            };
             if bloquee {
                 l.cmd(json!(["reset"]));
                 thread::sleep(Duration::from_millis(1200));

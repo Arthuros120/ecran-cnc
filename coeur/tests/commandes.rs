@@ -74,6 +74,12 @@ fn demarrer_seulement_quand_tout_est_pret() {
     assert_eq!(coeur.etat().empechement(), Some("Fichier trop profond"));
     coeur.executer(Commande::Demarrer);
     rien(&prise);
+    // fichier plus large que la course : zéro pièce à X 100, course de 295 mm, le fichier va jusqu'à X 250
+    prise.emettre("file:load", &[json!("G90\nG0 X0 Y0 Z5\nG1 Z-1\nG1 X250\nG1 Y10"), json!(5), json!("large.nc")]);
+    prise.etat().fait = 6;
+    assert_eq!(coeur.etat().empechement(), Some("Fichier trop large"));
+    coeur.executer(Commande::Demarrer);
+    rien(&prise);
     // la machine bouge
     prise.emettre("file:load", &[json!("G90\nG0 X0 Y0 Z5\nG1 Z-2"), json!(3), json!("piece.nc")]);
     prise.etat().fait = 6;
@@ -225,6 +231,19 @@ fn home_depuis_le_repos_ou_une_alarme() {
     prise.emettre("controller:state", &[json!("Grbl"), json!({"status": {"activeState": "Alarm", "alarmCode": 1}})]);
     coeur.executer(Commande::Home);
     assert_eq!(commande(&prise, 500).unwrap(), [json!("reset")]);
+    assert_eq!(commande(&prise, 3000).unwrap(), [json!("homing")]);
+    // carte redémarrée en plein usinage (arrêt d'urgence) : gSender croit toujours envoyer le fichier.
+    // Il est arrêté d'abord, sinon il reprendrait au milieu du fichier après le Home.
+    let (coeur, prise) = prete();
+    prise.emettre("workflow:state", &[json!("running")]);
+    prise.emettre(
+        "controller:state",
+        &[json!("Grbl"), json!({"status": {"activeState": "Alarm", "alarmCode": "Homing"}})],
+    );
+    assert!(coeur.etat().usine() && coeur.etat().alarme.as_deref() == Some("Homing"));
+    coeur.executer(Commande::Home);
+    assert_eq!(commande(&prise, 500).unwrap(), [json!("reset")]);
+    prise.emettre("workflow:state", &[json!("idle")]);
     assert_eq!(commande(&prise, 3000).unwrap(), [json!("homing")]);
     // pendant un déplacement : refusé
     let (coeur, prise) = banc();
