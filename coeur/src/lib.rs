@@ -53,6 +53,10 @@ impl Coeur {
         Coeur { l: Liaison::simuler(reveil, machine) }
     }
 
+    /// Donne au cœur ce qui dépend de la machine : cale, vitesses, marge. À faire une fois, au lancement.
+    pub fn regler(&self, m: reglages::Mesures) {
+        self.l.etat().mesures = m;
+    }
     /// Une copie de l'état, à dessiner. La changer ne change rien dans le cœur.
     pub fn etat(&self) -> Etat {
         self.l.etat().clone()

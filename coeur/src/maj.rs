@@ -11,6 +11,11 @@ use std::time::Duration;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEPOT: &str = "Arthuros120/ecran-cnc";
+static AUTRE_DEPOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// Pour une version dérivée : chercher les mises à jour dans un autre dépôt GitHub (« propriétaire/dépôt »).
+pub fn choisir_depot(d: String) {
+    let _ = AUTRE_DEPOT.set(d);
+}
 /// Code de sortie lu par lancer.sh : redémarrer sur la nouvelle version.
 pub const REDEMARRER: i32 = 42;
 
@@ -37,7 +42,7 @@ fn api() -> String {
     if let Ok(a) = std::env::var("MAJ_API") {
         return a;
     }
-    format!("https://api.github.com/repos/{DEPOT}/releases/latest")
+    format!("https://api.github.com/repos/{}/releases/latest", AUTRE_DEPOT.get().map_or(DEPOT, String::as_str))
 }
 fn cible() -> String {
     format!("ecran-cnc-{}-{}", std::env::consts::OS, std::env::consts::ARCH)

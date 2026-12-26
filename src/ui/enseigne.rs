@@ -14,17 +14,17 @@ const SOL: f32 = 272.0;
 const ACIER: Color32 = Color32::from_rgb(0xC3, 0xCE, 0xD9);
 const ACIER_SOMBRE: Color32 = Color32::from_rgb(0x6B, 0x78, 0x85);
 
-const GRAND: &str = "HAMELIN";
-const PETIT: &str = "Engineering";
-
 pub struct Enseigne {
     debut: Option<Instant>,
+    /// La grande ligne et la petite.
+    lignes: [String; 2],
 }
 
 impl Enseigne {
     /// `None` dans les essais automatiques, sauf s'ils demandent l'écran de démarrage.
-    pub fn neuve() -> Option<Self> {
-        (!cfg!(feature = "essai") || std::env::var_os("ENSEIGNE").is_some()).then_some(Enseigne { debut: None })
+    pub fn neuve(lignes: Option<[String; 2]>) -> Option<Self> {
+        let lignes = lignes?;
+        (!cfg!(feature = "essai") || std::env::var_os("ENSEIGNE").is_some()).then_some(Enseigne { debut: None, lignes })
     }
 }
 
@@ -40,6 +40,8 @@ impl App {
         let Some(s) = &mut self.enseigne else { return false };
         // compté depuis la première image affichée, pas depuis le lancement
         let mut h = s.debut.get_or_insert_with(Instant::now).elapsed().as_secs_f32();
+        let [grand, petit] = s.lignes.clone();
+        let (grand, petit) = (grand.as_str(), petit.as_str());
         let occupee = e.usine() || !e.mach.au_repos();
         let tout = Rect::from_min_size(Pos2::ZERO - t.o, t.ui.ctx().content_rect().size());
         if h > FIN_S || occupee || t.touche("Passer", tout, true).0 {
@@ -56,10 +58,10 @@ impl App {
         // le nom, aussi grand que possible
         let large =
             |n: &str, p: P, taille: f32| t.ui.painter().layout_no_wrap(n.into(), police(p, taille), BLANC).size().x;
-        let taille = (190.0 * 640.0 / large(GRAND, P::EtroitGras, 190.0).max(1.0)).clamp(40.0, 190.0);
-        let l = large(GRAND, P::EtroitGras, taille);
+        let taille = (190.0 * 640.0 / large(grand, P::EtroitGras, 190.0).max(1.0)).clamp(40.0, 190.0);
+        let l = large(grand, P::EtroitGras, taille);
         let (a, b) = (400.0 - l / 2.0, 400.0 + l / 2.0);
-        let g = t.ui.painter().layout_no_wrap(GRAND.into(), police(P::EtroitGras, taille), BLANC);
+        let g = t.ui.painter().layout_no_wrap(grand.into(), police(P::EtroitGras, taille), BLANC);
         // la ligne de base de Barlow est à 1 em du haut de la ligne
         let haut = SOL - g.rows.first().and_then(|r| r.glyphs.first()).map_or(taille, |g| g.pos.y);
         let x = a - 30.0 + (l + 60.0) * doux(h / TAILLE_S);
@@ -80,8 +82,8 @@ impl App {
         if k > 0.0 {
             let y = SOL + 74.0;
             let voile = |c: Color32| c.gamma_multiply(k);
-            let vide = large(PETIT, P::Demi, 42.0) / 2.0 + 22.0;
-            t.ligne(400.0, y, CENTRE, PETIT, P::Demi, 42.0, voile(BLANC), 720.0);
+            let vide = large(petit, P::Demi, 42.0) / 2.0 + 22.0;
+            t.ligne(400.0, y, CENTRE, petit, P::Demi, 42.0, voile(BLANC), 720.0);
             let demi = l / 2.0;
             for sens in [-1.0, 1.0] {
                 let trait_ = Stroke::new(2.0, JAUNE);

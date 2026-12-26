@@ -23,7 +23,7 @@ Deux fenêtres s'ouvrent :
   Rien de ce qu'on y fait ne peut être rejoué plus tard sur la vraie machine, même si le jumeau est lancé sur le Pi.
 - Pas de mise à jour automatique en mode jumeau.
 
-Le titre de la fenêtre de l'écran le rappelle : « jumeau : fausse machine ».
+Les deux fenêtres le rappellent : leur titre commence par « Jumeau · », et celle de la fausse CNC a le logo sur fond sombre.
 
 ## Comment il est fait
 
