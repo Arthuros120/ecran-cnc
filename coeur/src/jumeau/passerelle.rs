@@ -134,7 +134,8 @@ impl Passerelle {
             if branchee { json!([{"port": PORT, "manufacturer": "1a86", "inuse": self.ouvert}]) } else { json!([]) };
         p.emettre("serialport:list", &[cnc, json!([{"port": "/dev/ttyAMA0"}]), json!([])]);
     }
-    fn ouvrir(&mut self, p: &mut dyn Ecran) {
+    /// Ouvre le port de la CNC, comme le bouton Connect de gSender. Sans effet si le câble n'est pas branché.
+    pub fn ouvrir(&mut self, p: &mut dyn Ecran) {
         *self = Passerelle {
             ouvert: true,
             horloge: self.horloge,
@@ -147,7 +148,6 @@ impl Passerelle {
             "serialport:open",
             &[json!({"port": PORT, "baudrate": 115200, "controllerType": "Grbl", "inuse": true})],
         );
-        p.connexion_finie("[null]");
     }
     /// Le câble a été retiré, ou la liaison est tombée.
     pub fn fermer(&mut self, p: &mut dyn Ecran) {
@@ -169,6 +169,7 @@ impl Passerelle {
             "open" => {
                 if texte(1) == PORT && branchee && !self.ouvert {
                     self.ouvrir(p);
+                    p.connexion_finie("[null]");
                     return true;
                 }
                 if !self.ouvert {

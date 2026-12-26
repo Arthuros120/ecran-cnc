@@ -141,7 +141,8 @@ fn allumage_puis_home() {
         (Machine::Alarm, Some("Homing"), Some(73.0), Some(passerelle::PORT))
     );
     assert_eq!(e.reglages.as_ref().unwrap().len(), 34);
-    assert_eq!(b.p.reponses, ["[null]"]);
+    // gSender avait déjà ouvert le port : l'écran n'a rien demandé, il ne reçoit pas de réponse
+    assert!(b.p.reponses.is_empty());
     let depart = b.j.monde.q;
     b.p.cmd(json!(["homing"]));
     b.passer(0.3);
@@ -280,6 +281,8 @@ fn cable_et_courant() {
     b.p.file.extend([json!(["list"]), json!(["open", passerelle::PORT, {"baudrate": 115200}])]);
     b.passer(1.5);
     assert_eq!((b.p.e.port.as_deref(), b.p.e.mach), (Some(passerelle::PORT), Machine::Alarm));
+    // cette fois l'écran a demandé la connexion : gSender lui répond qu'elle est faite
+    assert_eq!(b.p.reponses, ["[null]"]);
     // CNC éteinte, câble branché : le port s'ouvre mais la carte se tait
     let mut b = Banc::prete();
     b.gcode(&["G53 G0 X50"]);

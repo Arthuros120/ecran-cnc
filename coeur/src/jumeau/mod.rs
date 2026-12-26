@@ -135,7 +135,16 @@ impl Jumeau {
     }
     /// Comme sur le Pi au démarrage : gSender a déjà ouvert le port de la CNC.
     pub fn connecter(&mut self, p: &mut dyn Ecran) {
-        self.trame(&json!(["open", passerelle::PORT]), p);
+        if self.monde.usb && !self.passerelle.ouvert() {
+            self.passerelle.ouvrir(p);
+            self.redemarrer_carte();
+        }
+    }
+    /// Ouvrir le port redémarre la carte (signal DTR), comme une mise sous tension.
+    fn redemarrer_carte(&mut self) {
+        if let Some(c) = self.carte.take() {
+            self.memoire = c.memoire;
+        }
     }
     /// La mémoire permanente de la carte, allumée ou non.
     pub fn memoire(&self) -> &Memoire {
@@ -152,10 +161,7 @@ impl Jumeau {
 
     pub fn trame(&mut self, v: &Value, p: &mut dyn Ecran) {
         if self.passerelle.trame(v, p, self.monde.usb) {
-            // ouvrir le port redémarre la carte (signal DTR), comme une mise sous tension
-            if let Some(c) = self.carte.take() {
-                self.memoire = c.memoire;
-            }
+            self.redemarrer_carte();
         }
     }
 
