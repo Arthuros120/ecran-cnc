@@ -1,23 +1,29 @@
-[package]
-name = "ecran-cnc"
+[workspace]
+members = ["coeur"]
+
+[workspace.package]
+# Le numéro de version, pour le cœur comme pour l'écran : le seul endroit à changer.
 version = "2.3.1"
 edition = "2021"
+
+[package]
+name = "ecran-cnc"
+version.workspace = true
+edition.workspace = true
 description = "Écran tactile de la CNC, à côté de gSender"
 publish = false
 
 [dependencies]
+ecran-cnc-coeur = { path = "coeur" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 eframe = { version = "0.38", default-features = false, features = ["glow", "wayland"] }
 glam = "0.34"
 qrcodegen = "1.8"
 serde_json = "1"
-sha2 = "0.11"
-tungstenite = "0.30"
-ureq = "3"
 
 [features]
 # Pilotage par l'entrée standard, pour les essais automatiques seulement. Jamais dans une version publiée.
-essai = []
+essai = ["ecran-cnc-coeur/essai"]
 
 [profile.release]
 lto = "thin"

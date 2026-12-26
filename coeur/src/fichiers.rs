@@ -90,9 +90,9 @@ pub struct Explorateur {
 }
 impl Explorateur {
     /// Un fichier exporté pendant que la page est ouverte apparaît tout seul.
-    pub fn suivre(&self, racines: Vec<PathBuf>, reveil: &eframe::egui::Context) {
+    pub fn suivre(&self, racines: Vec<PathBuf>, reveil: &crate::Reveil) {
         let mut c = self.cherche.lock().unwrap();
-        reveil.request_repaint_after(Duration::from_secs(5));
+        reveil.dans(Duration::from_secs(5));
         if c.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
             return;
         }
@@ -101,13 +101,13 @@ impl Explorateur {
         std::thread::spawn(move || {
             let r = lister(&racines);
             *l.lock().unwrap() = Some(r);
-            reveil.request_repaint();
+            reveil.maintenant();
         });
     }
     pub fn liste(&self) -> Option<Vec<Entree>> {
         self.liste.lock().unwrap().clone()
     }
-    pub fn choisir(&self, e: &Entree, reveil: &eframe::egui::Context) {
+    pub fn choisir(&self, e: &Entree, reveil: &crate::Reveil) {
         *self.choix.lock().unwrap() = Some((e.chemin.clone(), None));
         let (c, e, reveil) = (self.choix.clone(), e.clone(), reveil.clone());
         std::thread::spawn(move || {
@@ -119,7 +119,7 @@ impl Explorateur {
                     *a = Some(r);
                 }
             }
-            reveil.request_repaint();
+            reveil.maintenant();
         });
     }
     pub fn choix(&self) -> Choix {

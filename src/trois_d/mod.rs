@@ -5,7 +5,7 @@ mod formes;
 mod modele;
 mod scenes;
 
-use crate::gcode::Fichier;
+use ecran_cnc_coeur::gcode::Fichier;
 use eframe::egui::TextureId;
 use eframe::glow::{self, HasContext as _};
 use eframe::Frame;

@@ -1,9 +1,8 @@
 //! CNC de démonstration (`ecran-cnc --demo`) : aucune machine, aucun réseau.
 
-use crate::etat::Etat;
+use crate::gsender::{Prise, FICHIER_SIMULE};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::sync::{mpsc::Receiver, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const COURSES: [(f64, f64); 3] = [(0.0, 295.0), (-166.0, 0.0), (-72.0, 0.0)];
@@ -27,14 +26,11 @@ struct Cnc {
     pause: bool,
 }
 
-pub fn tourner(etat: Arc<Mutex<Etat>>, file: Receiver<String>, reveil: eframe::egui::Context) {
-    let dire = |n: &str, a: Value| {
-        etat.lock().unwrap().evenement(n, a.as_array().unwrap());
-        reveil.request_repaint();
-    };
+pub fn tourner(prise: Prise) {
+    let dire = |n: &str, a: Value| prise.emettre(n, a.as_array().map_or(&[], Vec::as_slice));
     let mut c = Cnc { pos: [120.0, -60.0, -20.0], zero: [70.0, -120.0, -58.0], etat: "Idle", file: Default::default(), contact: false, pause: false };
     {
-        let mut e = etat.lock().unwrap();
+        let mut e = prise.etat();
         (e.lien, e.port) = (true, Some("demo".into()));
     }
     let g = programme();
@@ -47,8 +43,11 @@ pub fn tourner(etat: Arc<Mutex<Etat>>, file: Receiver<String>, reveil: eframe::e
     let (mut debut, mut depuis_contact, mut lignes, mut dernier) = (None::<Instant>, None::<Instant>, 0.0, Instant::now());
     let total = g.lines().count() as f64;
     loop {
-        while let Ok(t) = file.try_recv() {
-            let Some(Ok(v)) = t.strip_prefix("42").map(serde_json::from_str::<Value>) else { continue };
+        while let Some(v) = prise.recevoir() {
+            if v[0] == FICHIER_SIMULE {
+                dire("file:load", json!([v[2], v[2].as_str().map_or(0, str::len), v[1]]));
+                continue;
+            }
             match v[2].as_str().unwrap_or("") {
                 "homing" => {
                     c.etat = "Home";
@@ -94,7 +93,7 @@ pub fn tourner(etat: Arc<Mutex<Etat>>, file: Receiver<String>, reveil: eframe::e
         if let (Some(d), false) = (debut, c.pause) {
             lignes += total * dt / 45.0;
             let r = (lignes / total) as f32;
-            if let Some(s) = etat.lock().unwrap().contenu.trajet.iter().find(|s| s.rang >= r) {
+            if let Some(s) = prise.etat().contenu.trajet.iter().find(|s| s.rang >= r) {
                 c.pos = [0, 1, 2].map(|i| c.zero[i] + s.b[i] as f64);
             }
             let fini = lignes >= total;
@@ -109,7 +108,7 @@ pub fn tourner(etat: Arc<Mutex<Etat>>, file: Receiver<String>, reveil: eframe::e
             c.avancer(dt, &dire);
         }
         // la cale touche la fraise toute seule pendant l'essai du contact
-        let essai = { let e = etat.lock().unwrap(); e.fait == 4 && e.essai_contact < 2 };
+        let essai = { let e = prise.etat(); e.fait == 4 && e.essai_contact < 2 };
         let t = *depuis_contact.get_or_insert_with(Instant::now);
         if !essai {
             depuis_contact = None;
@@ -123,7 +122,7 @@ pub fn tourner(etat: Arc<Mutex<Etat>>, file: Receiver<String>, reveil: eframe::e
         let w = [0, 1, 2].map(|i| c.pos[i] - c.zero[i]);
         let xyz = |p: [f64; 3]| json!({"x":p[0],"y":p[1],"z":p[2]});
         dire("controller:state", json!(["Grbl", {"status":{"activeState":nom,"subState":0,"mpos":xyz(c.pos),"wpos":xyz(w),"wco":xyz(c.zero),"probeActive":c.contact,"alarmCode":6}}]));
-        etat.lock().unwrap().verifier_palpage();
+        prise.etat().verifier_palpage();
         std::thread::sleep(Duration::from_millis(60));
     }
 }

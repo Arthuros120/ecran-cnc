@@ -2,11 +2,12 @@
 
 use super::base::*;
 use super::{App, Page, CENTRE};
-use crate::calibrage::Etape;
-use crate::configs::{self, ecarts, quand, Resultat};
-use crate::etat::{fr, Etat};
-use crate::gcode::Fichier;
-use crate::maj::{Suivi, REDEMARRER, VERSION};
+use ecran_cnc_coeur::calibrage::Etape;
+use ecran_cnc_coeur::configs::{self, ecarts, quand, Resultat};
+use ecran_cnc_coeur::etat::{fr, Etat};
+use ecran_cnc_coeur::Commande;
+use ecran_cnc_coeur::gcode::Fichier;
+use ecran_cnc_coeur::maj::{Suivi, REDEMARRER, VERSION};
 use crate::trois_d::Clip;
 use chrono::{Local, Timelike};
 use eframe::egui::{pos2, vec2, Align2, Color32, Pos2, Rect, Shape, Stroke};
@@ -161,7 +162,7 @@ impl App {
             if attendue {
                 return self.vue_calibrage(t, e, c);
             }
-            self.l.abandonner_calibrage();
+            self.faire(Commande::AbandonnerCalibrage);
         }
         if e.alarme.as_deref().is_some_and(|a| a != "Homing") && e.home_en_cours.is_none() {
             return self.vue_alarme(t, e);
@@ -236,7 +237,7 @@ impl App {
         let texte = if e.fait >= 6 && e.home { "Voir et démarrer" } else if e.fait > 0 { "Continuer la préparation" } else { "Préparer l’usinage" };
         if e.deplace() {
             if t.appui("Stop", r(40.0, 348.0, 368.0, 92.0)).0 {
-                self.l.jog_stop();
+                self.faire(Commande::ArreterDeplacement);
             }
             t.aplat(r(40.0, 348.0, 368.0, 92.0), ROUGE_TEXTE, 11);
             t.libelle(r(40.0, 348.0, 368.0, 92.0), "Stop", None, style(ROUGE_TEXTE, BLANC, 36.0));
@@ -274,8 +275,8 @@ impl App {
             if oui {
                 match i {
                     0 => self.aller(Page::Deplacer(false)),
-                    1 => self.l.fraise_en_haut(),
-                    2 => self.l.aller_au_zero(),
+                    1 => self.faire(Commande::FraiseEnHaut),
+                    2 => self.faire(Commande::AllerAuZero),
                     3 => self.aller(Page::Telephone),
                     4 => self.aller(Page::Configs),
                     _ => self.aller(Page::Parametres),
@@ -298,9 +299,7 @@ impl App {
                 let (oui, tenu) = t.touche(nom, q, i > 0 && e.libre());
                 t.aplat(q, if tenu { ETEINT } else { BLANC }, 10);
                 if oui {
-                    let mut e = self.l.etat();
-                    e.fait = i as u8;
-                    e.essai_contact = 0;
+                    self.faire(Commande::RevenirEtape(i as u8));
                 }
             } else if ici {
                 t.aplat(r(20.0, q.top(), 244.0, 59.0), BLEU, 10);
@@ -342,20 +341,11 @@ impl App {
         t.texte(536.0, 204.0 - h / 2.0, 228.0, aide, P::Demi, 24.0, 31.0, BLANC);
 
         let (seul, un, deux) = (r(280.0, 332.0, 480.0, 108.0), r(280.0, 332.0, 233.0, 108.0), r(527.0, 332.0, 233.0, 108.0));
-        let suivant = |app: &App| {
-            let mut e = app.l.etat();
-            if e.fait == 5 && e.contact {
-                return e.dire("La cale touche encore la fraise.");
-            }
-            if (1..6).contains(&e.fait) {
-                e.fait += 1;
-                e.essai_contact = 0;
-            }
-        };
+        let suivant = |app: &App| app.faire(Commande::EtapeSuivante);
         match e.fait {
             0 => {
                 if t.tenir("Lancer le Home", seul, "Lancer le Home", "Maintenir appuyé", eteint(SUR_BLEU, peut_home), TENIR, peut_home) {
-                    self.l.home();
+                    self.faire(Commande::Home);
                 }
             }
             2 => {
@@ -384,7 +374,7 @@ impl App {
                 }
                 let actif = libre && !e.contact;
                 if t.tenir("Palper", deux, "Palper", "Maintenir appuyé", eteint(SUR_BLEU, actif), TENIR, actif) {
-                    self.l.palper();
+                    self.faire(Commande::Palper);
                 }
             }
             _ => {
@@ -424,7 +414,7 @@ impl App {
         }
         if bouge {
             if t.bouton("Stop", r(280.0, 332.0, 480.0, 108.0), "Stop", style(ROUGE_TEXTE, BLANC, 40.0), true) {
-                self.l.jog_stop();
+                self.faire(Commande::ArreterDeplacement);
             }
             return;
         }
@@ -436,11 +426,11 @@ impl App {
             _ => Style { taille: 26.0, ..CONTOUR },
         };
         if t.tenir("Contour", r(280.0, 332.0, 233.0, 108.0), "Voir le contour", "Maintenir appuyé", s, TENIR, e.peut_contour()) {
-            self.l.faire_contour();
+            self.faire(Commande::Contour);
         }
         let s = if non.is_some() { style(ETEINT, GRIS, 32.0) } else { SUR_BLEU.jauge(jauge) };
         if t.tenir("Démarrer", r(527.0, 332.0, 233.0, 108.0), "Démarrer", "Maintenir appuyé", s, TENIR, non.is_none()) {
-            self.l.demarrer();
+            self.faire(Commande::Demarrer);
         }
     }
 
@@ -463,11 +453,11 @@ impl App {
         t.titre(24.0, 34.0, if zero { "Aller au coin de la pièce" } else { "Déplacer la fraise" }, 32.0, ENCRE);
         if bouge {
             if t.bouton("Stop", r(592.0, 20.0, 184.0, 64.0), "Stop", style(ROUGE_TEXTE, BLANC, 28.0), true) {
-                self.l.jog_stop();
+                self.faire(Commande::ArreterDeplacement);
             }
         } else {
             if zero && t.tenir_court("Zéro ici", r(480.0, 20.0, 148.0, 64.0), style(VERT, BLANC, 22.0).jauge(VERT_NUIT), e.libre()) {
-                self.l.zero_xy();
+                self.faire(Commande::ZeroXY);
                 self.page = Page::Preparer;
             }
             if t.bouton("Terminé", r(640.0, 20.0, 136.0, 64.0), if zero { "Annuler" } else { "Terminé" }, BARRE, true) {
@@ -475,7 +465,7 @@ impl App {
             }
         }
         if let Some([x, y]) = self.roue(t, pos2(204.0, 276.0), bouge) {
-            self.l.jog([x * self.pas, y * self.pas, 0.0]);
+            self.faire(Commande::Deplacer([x * self.pas, y * self.pas, 0.0]));
         }
         for (id, sens, y) in [("monter", 1.0, 92.0), ("descendre", -1.0, 280.0)] {
             let q = r(400.0, y, 98.0, 180.0);
@@ -486,7 +476,7 @@ impl App {
             t.ligne(m.x, m.y + 4.0 * k, CENTRE, if sens > 0.0 { "Z +" } else { "Z \u{2212}" }, P::Gras, 32.0, BLANC, 80.0);
             t.ligne(m.x, m.y + 44.0 * k, CENTRE, id, P::Demi, 18.0, BLANC, 84.0);
             if appui {
-                self.l.jog([0.0, 0.0, sens * self.pas]);
+                self.faire(Commande::Deplacer([0.0, 0.0, sens * self.pas]));
             }
         }
         t.ligne(512.0, 108.0, GAUCHE, "Distance par appui, en mm", P::Moyen, 20.0, GRIS, 264.0);
@@ -507,7 +497,7 @@ impl App {
         let actif = e.libre() && e.home;
         let s = if actif { style(BLEU, BLANC, 25.0) } else { style(ETEINT, GRIS, 25.0) };
         if t.tenir("Zéro X Y", r(512.0, 366.0, 264.0, 94.0), "Aller au zéro X Y", if e.home { "Maintenir appuyé" } else { "Après le Home" }, s, TENIR, actif) {
-            self.l.aller_au_zero();
+            self.faire(Commande::AllerAuZero);
         }
     }
     /// La roue de déplacement : 8 directions autour du pas choisi. Rend la direction dès l'appui, une seule fois.
@@ -566,7 +556,7 @@ impl App {
             t.forme(Shape::circle_filled(m, 58.0, if tenu { ROUGE } else { ROUGE_TEXTE }));
             t.ligne(m.x, m.y, CENTRE, "Stop", P::Gras, 32.0, BLANC, 100.0);
             if stop {
-                self.l.jog_stop();
+                self.faire(Commande::ArreterDeplacement);
             }
         } else {
             t.forme(Shape::circle_filled(m, 58.0, BLANC));
@@ -620,14 +610,14 @@ impl App {
         if !e.stop_en_cours {
             if pause && !m6 {
                 if t.tenir("Reprendre", haut, "Reprendre", "Maintenir appuyé", REPRENDRE, TENIR, true) {
-                    self.l.reprendre();
+                    self.faire(Commande::Reprendre);
                 }
             } else if !pause && t.bouton("Pause", haut, "Pause", style(JAUNE, ENCRE, 44.0), true) {
-                self.l.pause();
+                self.faire(Commande::Pause);
             }
         }
         if t.tenir("Arrêter", bas, "Arrêter", "Maintenir appuyé", ARRETER, TENIR, !e.stop_en_cours) {
-            self.l.stop();
+            self.faire(Commande::Arreter);
         }
     }
 
@@ -644,7 +634,7 @@ impl App {
         let h = t.hauteur(204.0, n, P::Demi, 26.0, 34.0);
         t.texte(322.0, 286.0 - h / 2.0, 206.0, n, P::Demi, 26.0, 34.0, BLANC);
         if t.bouton("Arrêter", r(548.0, 20.0, 228.0, 440.0), "Arrêter", style(BLANC, ROUGE_TEXTE, 40.0), true) {
-            self.l.couper();
+            self.faire(Commande::Couper);
         }
     }
 
@@ -654,10 +644,10 @@ impl App {
         t.ligne(24.0, 160.0, GAUCHE, "En attente", P::EtroitGras, 112.0, ENCRE, 500.0);
         t.texte(24.0, 236.0, 480.0, "Un mouvement est resté en pause. Terminez-le ou annulez-le.", P::Demi, 28.0, 38.0, ENCRE);
         if t.tenir("Terminer", r(548.0, 20.0, 228.0, 284.0), "Terminer", "Maintenir appuyé", REPRENDRE, TENIR, true) {
-            self.l.continuer();
+            self.faire(Commande::Continuer);
         }
         if t.tenir("Annuler", r(548.0, 320.0, 228.0, 140.0), "Annuler", "Maintenir appuyé", ARRETER, TENIR, true) {
-            self.l.couper();
+            self.faire(Commande::Couper);
         }
     }
 
@@ -676,7 +666,7 @@ impl App {
         t.texte(24.0, 372.0, 400.0, &format!("Alarme n° {code}. En cas de doute, {qui}."), P::Moyen, 22.0, 28.0, BLANC);
         if t.tenir("Refaire le Home", r(456.0, 344.0, 320.0, 112.0), "Refaire le Home", "Maintenir appuyé", ARRETER, TENIR, true) {
             self.page = Page::Preparer;
-            self.l.home();
+            self.faire(Commande::Home);
         }
     }
 
@@ -689,10 +679,7 @@ impl App {
         t.texte(24.0, 196.0, 740.0, "Attendez que la broche soit arrêtée avant de retirer la pièce.", P::Moyen, 26.0, 34.0, BLANC);
         t.texte(24.0, 240.0, 740.0, "Pour finir la séance, touchez Disconnect dans gSender.", P::Moyen, 22.0, 30.0, BLANC);
         let vers = |app: &mut App, p: Page| {
-            let mut e = app.l.etat();
-            e.fini = None;
-            e.fait = if e.home { 1 } else { 0 };
-            drop(e);
+            app.faire(Commande::PieceSuivante);
             app.page = p;
         };
         if t.bouton("Menu", r(24.0, 328.0, 240.0, 128.0), "Menu", CONTOUR, true) {
@@ -725,7 +712,7 @@ impl App {
         let ctx = t.ui.ctx().clone();
         if self.liste_demandee.is_none_or(|d| d.elapsed() > Duration::from_secs(3)) {
             self.liste_demandee = Some(std::time::Instant::now());
-            self.l.lister();
+            self.faire(Commande::ListerPeripheriques);
         }
         ctx.request_repaint_after(Duration::from_secs(3));
         t.aplat(PLEIN, ENCRE, 0);
@@ -770,7 +757,7 @@ impl App {
             let detail = if seule { format!("USB, port {}", p.nom()) } else if p.cnc { "Prise USB".into() } else { "Essayer quand même".into() };
             t.ligne(q.center().x, q.center().y + if seule { 26.0 } else { 20.0 }, CENTRE, &detail, P::Moyen, 20.0, BLANC, q.width() - 32.0);
             if oui {
-                self.l.connecter_cnc(&p.port);
+                self.faire(Commande::Connecter(p.port.clone()));
             }
         }
         if autres > 0 && t.bouton("Autres ports", r(640.0, 376.0, 112.0, 76.0), if self.autres_ports { "Retour" } else { "Autres\nports" }, style(SOMBRE, BLANC, 22.0), true) {
@@ -817,7 +804,7 @@ impl App {
 
     fn vue_telephone(&mut self, t: &mut Toile) {
         self.entete(t, "Téléphone et tablette");
-        let hote = self.l.adresse().or_else(|| crate::gsender::ip_locale().map(|i| format!("{i}:8000")));
+        let hote = self.coeur.adresse().or_else(|| ecran_cnc_coeur::ip_locale().map(|i| format!("{i}:{}", ecran_cnc_coeur::PORT_GSENDER)));
         let camera = self.camera && self.p.camera.is_some();
         let url = if camera { self.p.camera.clone() } else { hote.map(|h| format!("http://{h}")) };
         let carte = r(24.0, 96.0, 360.0, 360.0);
@@ -864,10 +851,10 @@ impl App {
         self.entete(t, "Paramètres");
         if t.bouton("Quitter", r(404.0, 20.0, 236.0, 56.0), "Quitter vers le bureau", style(BLANC, ENCRE, 20.0), !e.usine()) {
             if !self.confirme {
-                crate::maj::confirmer();
+                ecran_cnc_coeur::maj::confirmer();
             }
-            crate::maj::quitter();
-            self.l.etat().dire("Impossible de quitter l’écran.");
+            ecran_cnc_coeur::maj::quitter();
+            self.dire("Impossible de quitter l’écran.");
         }
         let avant = self.p.clone();
         let choix = |t: &mut Toile, y: f32, nom: &str, l: &[(&str, bool)]| -> Option<usize> {
@@ -948,8 +935,7 @@ impl App {
     fn vue_fichiers(&mut self, t: &mut Toile, f: &mut Frame, e: &Etat) {
         const PAR_PAGE: usize = 4;
         self.entete(t, "Choisir un fichier");
-        let ctx = t.ui.ctx().clone();
-        self.fichiers.suivre(self.p.dossiers_gcode(), &ctx);
+        self.fichiers.suivre(self.p.dossiers_gcode(), &self.reveil);
         let choix = self.fichiers.choix();
         let liste = self.fichiers.liste();
         let vide = |t: &Toile, texte: &str| {
@@ -970,7 +956,7 @@ impl App {
                     let ou = if x.dossier.is_empty() { String::new() } else { format!(", dans {}", x.dossier) };
                     t.ligne(40.0, q.top() + 49.0, GAUCHE, &format!("{}{ou}", age(x.date)), P::Moyen, 18.0, if choisi { BLANC } else { GRIS }, 326.0);
                     if oui {
-                        self.fichiers.choisir(x, &ctx);
+                        self.fichiers.choisir(x, &self.reveil);
                     }
                 }
                 if pages > 1 {
@@ -1007,7 +993,7 @@ impl App {
         let deja = e.empreinte == a.empreinte && e.fichier.is_some();
         let (texte, ok) = if deja { ("Déjà chargé", false) } else if !e.libre() { ("La machine bouge", false) } else { ("Charger", true) };
         if t.bouton("Charger", r(416.0, 354.0, 340.0, 84.0), texte, eteint(style(BLANC, ENCRE, 30.0), ok), ok) {
-            self.l.charger(a);
+            self.faire(Commande::Charger(a));
             self.page = Page::Accueil;
         }
     }
@@ -1048,7 +1034,7 @@ impl App {
                     self.configs.versions = v;
                 }
                 (self.configs.vue, self.configs.page) = (0, 0);
-                self.l.etat().dire(dit);
+                self.dire(dit);
             }
             return;
         }
@@ -1112,7 +1098,7 @@ impl App {
             let ok = act.is_some() && (der.is_none() || !modif.is_empty());
             if t.bouton("Enregistrer", r(x, 354.0, l, 84.0), "Enregistrer", eteint(style(BLANC, ENCRE, 30.0), ok), ok) {
                 self.configs.fige = act.map(|a| (a, false));
-                self.l.etat().avis = None;
+                self.faire(Commande::EffacerAvis);
             }
         }
     }

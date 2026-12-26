@@ -2,7 +2,7 @@
 
 use super::base::*;
 use super::{App, CENTRE};
-use crate::etat::Etat;
+use ecran_cnc_coeur::etat::Etat;
 use eframe::egui::{pos2, vec2, Color32, Pos2, Rect, Shape, Stroke};
 use std::time::{Duration, Instant};
 

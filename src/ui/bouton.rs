@@ -2,7 +2,7 @@
 
 use super::base::*;
 use super::essai;
-use crate::maj;
+use ecran_cnc_coeur::maj;
 use eframe::egui::{self, pos2, vec2, Rect};
 
 pub const TAILLE: [f32; 2] = [236.0, 64.0];

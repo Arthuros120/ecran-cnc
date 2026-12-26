@@ -147,6 +147,29 @@ impl Etat {
         };
     }
 
+    /// Reprendre la préparation à une étape déjà faite. Le Home (étape 0) ne se « reprend » pas : il se refait.
+    pub fn revenir_etape(&mut self, etape: u8) {
+        if (1..self.fait).contains(&etape) && self.libre() {
+            self.fait = etape;
+            self.essai_contact = 0;
+        }
+    }
+    /// « C'est fait ». Le Home et le palpage ne se valident pas à la main : c'est la machine qui les prouve.
+    pub fn etape_suivante(&mut self) {
+        if self.fait == 5 && self.contact {
+            return self.dire("La cale touche encore la fraise.");
+        }
+        if matches!(self.fait, 1 | 2 | 3 | 5) {
+            self.fait += 1;
+            self.essai_contact = 0;
+        }
+    }
+    /// Après une pièce terminée : le Home reste bon, le reste de la préparation est à refaire.
+    pub fn piece_suivante(&mut self) {
+        self.fini = None;
+        self.fait = if self.home { 1 } else { 0 };
+    }
+
     pub fn libre(&self) -> bool {
         self.mach == "Idle" && self.flux == "idle" && !self.trajet
     }
@@ -475,6 +498,34 @@ mod essais {
         assert_eq!(e.essai_contact, 2);
         e.evenement("serialport:read", &[json!("[PRB:0.000,0.000,-57.500:1]")]);
         assert_eq!(e.palpage.unwrap().prb, Some(-57.5));
+    }
+    #[test]
+    fn etapes_a_la_main() {
+        let mut e = pret();
+        // ni le Home ni le palpage ne se valident à la main
+        for (avant, apres) in [(0, 0), (1, 2), (2, 3), (3, 4), (4, 4), (5, 6), (6, 6)] {
+            e.fait = avant;
+            e.etape_suivante();
+            assert_eq!(e.fait, apres);
+        }
+        e.fait = 5;
+        e.contact = true;
+        e.etape_suivante();
+        assert!(e.fait == 5 && e.avis.is_some());
+        // on ne revient que sur une étape déjà faite, jamais sur le Home, jamais machine occupée
+        e.fait = 4;
+        for (vers, apres) in [(0, 4), (4, 4), (5, 4), (2, 2)] {
+            e.revenir_etape(vers);
+            assert_eq!(e.fait, apres);
+            e.fait = 4;
+        }
+        e.trajet = true;
+        e.revenir_etape(2);
+        assert_eq!(e.fait, 4);
+        let mut e = pret();
+        e.fini = Some(("a.nc".into(), 1.0));
+        e.piece_suivante();
+        assert!(e.fini.is_none() && e.fait == 1);
     }
     #[test]
     fn peripheriques() {

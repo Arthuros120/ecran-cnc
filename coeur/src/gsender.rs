@@ -5,6 +5,7 @@
 
 use crate::etat::{Etat, Palpage, CALE, DESCENTE, HORS_COURSE};
 use crate::fichiers::Apercu;
+use crate::reveil::Reveil;
 use serde_json::{json, Value};
 use std::net::{IpAddr, TcpStream, UdpSocket};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -19,10 +20,14 @@ pub struct Liaison {
     etat: Arc<Mutex<Etat>>,
     adresse: Arc<Mutex<Option<String>>>,
     vers: Sender<String>,
-    reveil: eframe::egui::Context,
+    reveil: Reveil,
+    /// Vrai sans gSender : une machine simulée répond à sa place.
+    simulee: bool,
 }
 
-const PORT: u16 = 8000;
+/// Le port où gSender écoute.
+pub const PORT_GSENDER: u16 = 8000;
+const PORT: u16 = PORT_GSENDER;
 /// La vitesse des cartes GRBL, et celle de gSender par défaut.
 const VITESSE: u32 = 115200;
 /// Lignes données d'avance à la carte. La file de GRBL en tient 15.
@@ -36,9 +41,9 @@ pub fn ip_locale() -> Option<IpAddr> {
 }
 
 impl Liaison {
-    pub fn ouvrir(fixe: Option<String>, reveil: eframe::egui::Context) -> Self {
+    pub fn ouvrir(fixe: Option<String>, reveil: Reveil) -> Self {
         let (vers, file) = channel();
-        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil };
+        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil, simulee: false };
         let sortie: Arc<Mutex<Option<WebSocket<TcpStream>>>> = Default::default();
         let (a, s) = (l.clone(), sortie.clone());
         thread::spawn(move || a.boucle(fixe, s));
@@ -56,19 +61,22 @@ impl Liaison {
             if e.palpage.is_some() {
                 e.verifier_palpage();
                 drop(e);
-                c.reveil.request_repaint();
+                c.reveil.maintenant();
             }
         });
         l
     }
 
-    /// Une fausse CNC, pour essayer l'écran sans machine.
-    pub fn demo(reveil: eframe::egui::Context) -> Self {
+    /// Sans gSender : `machine` reçoit ce que l'écran envoie et répond à sa place.
+    pub fn simuler(reveil: Reveil, machine: impl FnOnce(Prise) + Send + 'static) -> Self {
         let (vers, file) = channel();
-        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil };
-        let d = l.clone();
-        thread::spawn(move || crate::demo::tourner(d.etat, file, d.reveil));
+        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil, simulee: true };
+        let prise = Prise { l: l.clone(), file };
+        thread::spawn(move || machine(prise));
         l
+    }
+    pub fn reveiller(&self) {
+        self.reveil.maintenant();
     }
 
     pub fn etat(&self) -> MutexGuard<'_, Etat> {
@@ -109,7 +117,7 @@ impl Liaison {
                     (e.connexion, e.peripheriques) = (None, None);
                     e.oublier_machine();
                     drop(e);
-                    self.reveil.request_repaint();
+                    self.reveil.maintenant();
                 }
             }
             thread::sleep(Duration::from_secs(2));
@@ -146,7 +154,7 @@ impl Liaison {
                 }
             }
             // gSender envoie beaucoup de messages : une image tous les 60 ms suffit
-            self.reveil.request_repaint_after(Duration::from_millis(60));
+            self.reveil.dans(Duration::from_millis(60));
         }
     }
 
@@ -169,7 +177,7 @@ impl Liaison {
             self.emettre(json!(["addclient", p]));
             self.emettre(json!(["file:fetch"]));
         }
-        self.reveil.request_repaint();
+        self.reveil.maintenant();
     }
 
     pub(crate) fn attendre(&self, ms: u64, mut cond: impl FnMut(&Etat) -> bool) -> bool {
@@ -188,7 +196,7 @@ impl Liaison {
         let l = self.clone();
         thread::spawn(move || {
             f(l.clone());
-            l.reveil.request_repaint();
+            l.reveil.maintenant();
         });
     }
     fn verifier(&self, cond: impl Fn(&Etat) -> bool + Send + 'static) {
@@ -238,7 +246,7 @@ impl Liaison {
                 _ => "Connexion impossible. Vérifiez que la CNC est allumée.",
             });
         });
-        self.reveil.request_repaint();
+        self.reveil.maintenant();
     }
 
     pub fn home(&self) {
@@ -445,11 +453,9 @@ impl Liaison {
             let nom = nom_envoye(&a.entree.nom);
             let ok = match l.adresse() {
                 Some(adr) => envoyer_fichier(&adr, &port, &nom, &a.octets),
-                // démonstration : pas de gSender
-                None => {
-                    l.etat().evenement("file:load", &[json!(crate::fichiers::latin1(&a.octets)), json!(a.octets.len()), json!(nom)]);
-                    true
-                }
+                // pas de gSender : la machine simulée reçoit le fichier, et répond par « file:load »
+                None if l.simulee => l.vers.send(format!("42{}", json!([FICHIER_SIMULE, nom, crate::fichiers::latin1(&a.octets)]))).is_ok(),
+                None => false,
             };
             let ok = ok && l.attendre(8000, |e| e.empreinte == a.empreinte && e.fichier.as_deref() == Some(&nom));
             l.etat().dire(if ok { format!("{nom} est chargé dans gSender.") } else { "gSender n’a pas chargé le fichier.".into() });
@@ -507,6 +513,50 @@ impl Liaison {
         e.home = false;
         e.fait = 0;
         e.arret = true;
+    }
+}
+
+/// Trame envoyée à une machine simulée quand on charge un fichier : `[FICHIER_SIMULE, nom, texte]`.
+pub const FICHIER_SIMULE: &str = "ecran:fichier";
+
+/// Le côté « gSender » d'une machine simulée (voir `Coeur::simule`).
+pub struct Prise {
+    l: Liaison,
+    file: Receiver<String>,
+}
+impl Prise {
+    /// La trame suivante envoyée par l'écran, telle que gSender la recevrait : un tableau JSON dont le premier
+    /// élément est le nom (`["command", port, "homing"]`, `["open", port, {…}]`, `["list"]`,
+    /// `["ecran:fichier", nom, texte]`…). Rien si l'écran n'a rien envoyé. Ne bloque pas.
+    pub fn recevoir(&self) -> Option<Value> {
+        loop {
+            let t = self.file.try_recv().ok()?;
+            // « 42 » : un événement socket.io ; un numéro peut suivre, quand une réponse est attendue
+            let Some(corps) = t.strip_prefix("42") else { continue };
+            if let Ok(v @ Value::Array(_)) = serde_json::from_str(corps.trim_start_matches(|c: char| c.is_ascii_digit())) {
+                return Some(v);
+            }
+        }
+    }
+    /// Joue un événement comme gSender l'enverrait, puis envoie au port les commandes que l'état demande en retour.
+    pub fn emettre(&self, nom: &str, arguments: &[Value]) {
+        let commandes = self.l.etat().evenement(nom, arguments);
+        for c in commandes {
+            self.l.cmd(c);
+        }
+        self.l.reveil.maintenant();
+    }
+    /// L'état lui-même, pour poser `lien` et `port` ou regarder où en est la préparation.
+    /// À relâcher vite : l'interface attend ce verrou à chaque image.
+    pub fn etat(&self) -> MutexGuard<'_, Etat> {
+        self.l.etat()
+    }
+    /// Réponse à une trame « open » : `"[null]"` si la connexion est faite, `"[\"erreur\"]"` sinon.
+    pub fn connexion_finie(&self, reponse: &str) {
+        self.l.connexion_finie(reponse);
+    }
+    pub fn reveil(&self) -> &Reveil {
+        &self.l.reveil
     }
 }
 

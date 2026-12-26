@@ -1,0 +1,16 @@
+[package]
+name = "ecran-cnc-coeur"
+version.workspace = true
+edition.workspace = true
+description = "Cœur de l'écran de la CNC : état de la machine, commandes, liaison avec gSender. Sans interface graphique."
+publish = false
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.11"
+tungstenite = "0.30"
+ureq = "3"
+
+[features]
+# Réglages de remplacement lus dans l'environnement, pour les essais automatiques seulement.
+essai = []

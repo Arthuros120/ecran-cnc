@@ -28,7 +28,7 @@ pub enum Suivi {
 #[derive(Clone)]
 pub struct Maj {
     pub suivi: Arc<Mutex<Suivi>>,
-    reveil: eframe::egui::Context,
+    reveil: crate::Reveil,
 }
 
 fn api() -> String {
@@ -55,7 +55,7 @@ fn numero(v: &str) -> Option<[u32; 3]> {
 }
 
 impl Maj {
-    pub fn new(reveil: eframe::egui::Context) -> Self {
+    pub fn new(reveil: crate::Reveil) -> Self {
         Maj { suivi: Arc::new(Mutex::new(Suivi::Inconnu)), reveil }
     }
     pub fn suivi(&self) -> Suivi {
@@ -63,7 +63,7 @@ impl Maj {
     }
     fn mettre(&self, s: Suivi) {
         *self.suivi.lock().unwrap() = s;
-        self.reveil.request_repaint();
+        self.reveil.maintenant();
     }
     pub fn chercher(&self) {
         if matches!(self.suivi(), Suivi::Cherche | Suivi::Installe | Suivi::Prete(_)) {

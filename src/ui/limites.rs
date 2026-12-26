@@ -3,8 +3,9 @@
 use super::base::*;
 use super::vues::{BARRE, GAUCHE, SUR_BLEU};
 use super::{App, Page, CENTRE};
-use crate::calibrage::{Calibrage, Etape, AXES};
-use crate::etat::{fr, Etat};
+use ecran_cnc_coeur::calibrage::{Calibrage, Etape, AXES};
+use ecran_cnc_coeur::etat::{fr, Etat};
+use ecran_cnc_coeur::Commande;
 use eframe::egui::{pos2, Color32, Pos2};
 
 const BOUT: [&str; 3] = ["à droite", "à l’avant", "en bas"];
@@ -24,7 +25,7 @@ impl App {
             for (nom, x, oeil) in [("Avec le capteur", 296.0, false), ("À la main", 538.0, true)] {
                 let s = if !pret { style(ETEINT, GRIS, 22.0) } else if oeil { style(BLANC, ENCRE, 22.0).bord(ENCRE) } else { style(BLEU, BLANC, 22.0) };
                 if t.bouton(&format!("{axe} {nom}"), r(x, y + 9.0, 226.0, 60.0), nom, s, pret) {
-                    self.l.calibrer(i, oeil);
+                    self.faire(Commande::Calibrer { axe: i, a_l_oeil: oeil });
                 }
             }
         }
@@ -61,7 +62,7 @@ impl App {
         if !mouvement {
             let s = if fond == BLEU { style(BLEU_NUIT, BLANC, 22.0) } else { BARRE };
             if t.bouton("Annuler", r(640.0, 20.0, 136.0, 60.0), "Annuler", s, true) {
-                self.l.abandonner_calibrage();
+                self.faire(Commande::AbandonnerCalibrage);
             }
         }
         match c.etape {
@@ -94,7 +95,7 @@ impl App {
                 let actif = c.verifie && e.libre() && e.home;
                 let s = if actif { SUR_BLEU } else { style(Color32::from_rgb(0x5C, 0x82, 0xAC), BLANC, 32.0) };
                 if t.tenir("Mesurer", r(24.0, 352.0, 752.0, 104.0), "Mesurer", if c.verifie { "Maintenir appuyé" } else { "Cochez d’abord la ligne" }, s, TENIR, actif) {
-                    self.l.mesurer();
+                    self.faire(Commande::Mesurer);
                 }
             }
             Etape::Mesure | Etape::Retour => {
@@ -121,14 +122,12 @@ impl App {
                 }
                 for (nom, x, k) in [("Reculer", 24.0, -1.0), ("Avancer", 278.0, 1.0)] {
                     if t.bouton(nom, r(x, 246.0, 240.0, 96.0), nom, if k > 0.0 { style(BLEU, BLANC, 30.0) } else { style(BLANC, ENCRE, 30.0).bord(ENCRE) }, e.mach == "Idle") {
-                        self.l.avancer_a_l_oeil(self.pas * k);
+                        self.faire(Commande::AvancerALOeil(self.pas * k));
                     }
                 }
                 let ok = e.mach == "Idle";
                 if t.tenir("C’est le bout", r(24.0, 360.0, 494.0, 96.0), "C’est le bout", "Maintenir appuyé", if ok { style(VERT, BLANC, 30.0).jauge(VERT_NUIT) } else { style(ETEINT, GRIS, 30.0) }, TENIR, ok) {
-                    if let Some(c) = self.l.etat().calibrage.as_mut() {
-                        c.au_bout = true;
-                    }
+                    self.faire(Commande::AuBout);
                 }
             }
             Etape::Resultat => {
@@ -144,16 +143,14 @@ impl App {
                 for (nom, x, d) in [("moins", 420.0, -0.5), ("plus", 686.0, 0.5)] {
                     let actif = d < 0.0 || c.nouveau < c.maximum() - 0.01;
                     if t.bouton(nom, r(x, 134.0, 80.0, 70.0), if d < 0.0 { "\u{2212}" } else { "+" }, if actif { style(ENCRE, BLANC, 36.0) } else { style(ETEINT, GRIS, 36.0) }, actif) {
-                        if let Some(c) = self.l.etat().calibrage.as_mut() {
-                            c.ajuster(d);
-                        }
+                        self.faire(Commande::AjusterLimite(d));
                     }
                 }
                 t.ligne(24.0, 234.0, GAUCHE, &format!("Il reste {} mm entre la limite et le bout de l’axe.", fr(c.mesure - c.nouveau, 1)), P::Demi, 22.0, ENCRE, 750.0);
                 self.coche(t, c, 260.0, "J’ai vérifié, cette limite me paraît juste.");
                 let s = if c.verifie { style(VERT, BLANC, 28.0).jauge(VERT_NUIT) } else { style(Color32::from_rgb(0xD9, 0xA0, 0x28), ENCRE, 28.0) };
                 if t.tenir("Enregistrer 3 s", r(24.0, 352.0, 752.0, 104.0), "Enregistrer dans la CNC", if c.verifie { "Maintenir 3 secondes" } else { "Cochez d’abord la ligne" }, s, 3.0, c.verifie && e.libre()) {
-                    self.l.enregistrer_limite();
+                    self.faire(Commande::EnregistrerLimite);
                 }
             }
         }
@@ -161,10 +158,10 @@ impl App {
 
     fn stop(&self, t: &mut Toile, e: &Etat) {
         if t.bouton("Stop", r(548.0, 20.0, 228.0, 436.0), "Stop", style(ROUGE_TEXTE, BLANC, 44.0), true) {
-            self.l.jog_stop();
+            self.faire(Commande::ArreterDeplacement);
             // un Home ne s'arrête que par la remise à zéro de la carte
             if e.home_en_cours.is_some() || e.mach == "Home" {
-                self.l.couper();
+                self.faire(Commande::Couper);
             }
         }
     }
@@ -175,9 +172,7 @@ impl App {
         t.rond(58.0, y + 36.0, c.verifie, ENCRE);
         t.ligne(86.0, y + 36.0, GAUCHE, texte, P::Demi, 23.0, ENCRE, 670.0);
         if oui {
-            if let Some(c) = self.l.etat().calibrage.as_mut() {
-                c.verifie = !c.verifie;
-            }
+            self.faire(Commande::CocherVerification);
         }
     }
     fn cote(&self, t: &Toile, e: &Etat, c: &Calibrage, x: f32, y: f32, encre: Color32) {

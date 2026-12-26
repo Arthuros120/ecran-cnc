@@ -7,12 +7,12 @@ mod essai;
 mod limites;
 mod vues;
 
-use crate::configs::{self, Config, Version};
-use crate::etat::{Etat, Reglages};
-use crate::fichiers::Explorateur;
-use crate::gsender::Liaison;
-use crate::maj::{Maj, Suivi, REDEMARRER};
-use crate::reglages::Parametres;
+use ecran_cnc_coeur::configs::{self, Config, Version};
+use ecran_cnc_coeur::etat::{Etat, Reglages};
+use ecran_cnc_coeur::fichiers::Explorateur;
+use ecran_cnc_coeur::maj::{Maj, Suivi, REDEMARRER};
+use ecran_cnc_coeur::reglages::Parametres;
+use ecran_cnc_coeur::{Coeur, Commande, Reveil};
 use crate::trois_d::{Atelier, Clip};
 use base::*;
 use eframe::egui::{self, Align2, Rect, TextureId};
@@ -41,7 +41,9 @@ struct VueConfigs {
 }
 
 pub struct App {
-    l: Liaison,
+    /// Le cœur : l'état se lit, les actions se demandent. Rien d'autre ne passe.
+    coeur: Coeur,
+    reveil: Reveil,
     p: Parametres,
     maj: Maj,
     atelier: Option<Atelier>,
@@ -74,11 +76,16 @@ impl App {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         essai::demarrer(ctx);
         let p = Parametres::lire();
+        let reveil = {
+            let ctx = ctx.clone();
+            Reveil::new(move |delai| if delai.is_zero() { ctx.request_repaint() } else { ctx.request_repaint_after(delai) })
+        };
         let atelier = cc.gl.clone().and_then(|gl| Atelier::new(gl).map_err(|e| eprintln!("3D indisponible : {e}")).ok());
         App {
-            l: if demo { Liaison::demo(ctx.clone()) } else { Liaison::ouvrir(p.gsender.clone(), ctx.clone()) },
+            coeur: if demo { Coeur::demo(reveil.clone()) } else { Coeur::ouvrir(p.gsender.clone(), reveil.clone()) },
             p,
-            maj: Maj::new(ctx.clone()),
+            maj: Maj::new(reveil.clone()),
+            reveil,
             atelier,
             page: Page::Accueil,
             retour: Page::Accueil,
@@ -111,14 +118,21 @@ impl App {
                 Ok(versions) => self.configs = VueConfigs { versions, ..Default::default() },
                 Err(_) => {
                     self.page = self.retour;
-                    self.l.etat().dire("Impossible de lire les configurations enregistrées.");
+                    self.dire("Impossible de lire les configurations enregistrées.");
                 }
             }
         }
     }
+    /// Demande une action au cœur.
+    pub(super) fn faire(&self, c: Commande) {
+        self.coeur.executer(c);
+    }
+    pub(super) fn dire(&self, texte: impl Into<String>) {
+        self.faire(Commande::Dire(texte.into()));
+    }
     fn garder_parametres(&mut self) {
         if self.p.ecrire().is_err() {
-            self.l.etat().dire("Les paramètres n’ont pas pu être enregistrés.");
+            self.dire("Les paramètres n’ont pas pu être enregistrés.");
         }
     }
     fn config_actuelle(e: &Etat) -> Option<Config> {
@@ -171,7 +185,7 @@ impl App {
     fn gerer_maj(&mut self, ctx: &egui::Context, e: &Etat) {
         if !self.confirme {
             if self.debut.elapsed() > Duration::from_secs(15) {
-                crate::maj::confirmer();
+                ecran_cnc_coeur::maj::confirmer();
                 self.confirme = true;
             } else {
                 ctx.request_repaint_after(Duration::from_secs(5));
@@ -217,7 +231,7 @@ impl eframe::App for App {
             ctx.set_zoom_factor(ctx.zoom_factor() * k);
             ctx.request_repaint();
         }
-        let e = self.l.etat().clone();
+        let e = self.coeur.etat();
         if e.usine() && !self.avant_usinage {
             self.page = Page::Accueil;
             self.configs.fige = None;
