@@ -70,7 +70,8 @@ const TRAIT_F: &str = "in vec4 vc; out vec4 sortie; void main(){ sortie=vec4(vc.
 
 /// Le trajet d'un fichier, envoyé une seule fois au processeur graphique.
 struct Trajet {
-    id: usize,
+    /// `Fichier::id` du tracé envoyé.
+    id: u64,
     vao: glow::VertexArray,
     vbo: glow::Buffer,
     bornes: [Vec3; 2],
@@ -88,7 +89,7 @@ struct Cible {
     dessin: Option<Cle>,
 }
 /// Ce qui est dessiné dans une cible : inutile de le refaire tant que rien ne change.
-type Cle = (u8, Clip, u32, [i32; 4], usize);
+type Cle = (u8, Clip, u32, [i32; 4], u64);
 
 /// Une vue 3D prête à afficher : sa texture, et sa taille.
 pub struct Atelier {
@@ -229,7 +230,8 @@ impl Atelier {
     /// Le trajet du fichier : fait en clair, à faire en foncé, fraise en jaune.
     pub fn trajet(&mut self, f: &Arc<Fichier>, avance: f32, fraise: Option<[f32; 3]>, taille: [i32; 2], image: &mut Frame) -> Option<TextureId> {
         let p = fraise.unwrap_or_default();
-        let id = Arc::as_ptr(f) as usize;
+        // jamais l'adresse en mémoire : celle d'un fichier oublié est souvent redonnée au suivant
+        let id = f.id;
         if f.trajet.is_empty() {
             return None;
         }

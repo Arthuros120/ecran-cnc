@@ -10,6 +10,9 @@ pub struct Segment {
 
 #[derive(Default)]
 pub struct Fichier {
+    /// Numéro propre à chaque lecture, jamais redonné : sert à reconnaître un tracé déjà dessiné.
+    /// 0 : aucun fichier.
+    pub id: u64,
     /// Z le plus bas par rapport au zéro pièce, en mm.
     pub zmin: Option<f64>,
     pub trajet: Vec<Segment>,
@@ -84,36 +87,48 @@ pub fn empreinte(texte: &str) -> u64 {
 
 const MAX_SEGMENTS: usize = 120_000;
 
-fn mots(ligne: &str) -> Vec<(char, f64)> {
-    let mut r = Vec::new();
-    let (mut lettre, mut n, mut commentaire) = (None, String::new(), false);
-    let mut fermer = |l: &mut Option<char>, n: &mut String| {
-        if let (Some(c), Ok(v)) = (l.take(), n.parse::<f64>()) {
-            r.push((c, v));
+/// Découpe une ligne en mots : une lettre, puis son nombre. Les commentaires `( )` et `;` sont ignorés.
+/// Les deux tampons servent d'une ligne à l'autre : aucune allocation par ligne.
+#[derive(Default)]
+struct Mots {
+    mots: Vec<(char, f64)>,
+    nombre: String,
+}
+impl Mots {
+    fn fermer(&mut self, lettre: &mut Option<char>) {
+        if let (Some(c), Ok(v)) = (lettre.take(), self.nombre.parse::<f64>()) {
+            self.mots.push((c, v));
         }
-        n.clear();
-    };
-    for c in ligne.chars() {
-        match c {
-            '(' => commentaire = true,
-            ')' => commentaire = false,
-            _ if commentaire => {}
-            ';' => break,
-            c if c.is_ascii_alphabetic() => {
-                fermer(&mut lettre, &mut n);
-                lettre = Some(c.to_ascii_uppercase());
-            }
-            c if c.is_ascii_digit() || matches!(c, '.' | '-' | '+') => n.push(c),
-            _ => {}
-        }
+        self.nombre.clear();
     }
-    fermer(&mut lettre, &mut n);
-    r
+    fn lire(&mut self, ligne: &str) -> &[(char, f64)] {
+        self.mots.clear();
+        self.nombre.clear();
+        let (mut lettre, mut commentaire) = (None, false);
+        for c in ligne.chars() {
+            match c {
+                '(' => commentaire = true,
+                ')' => commentaire = false,
+                _ if commentaire => {}
+                ';' => break,
+                c if c.is_ascii_alphabetic() => {
+                    self.fermer(&mut lettre);
+                    lettre = Some(c.to_ascii_uppercase());
+                }
+                c if c.is_ascii_digit() || matches!(c, '.' | '-' | '+') => self.nombre.push(c),
+                _ => {}
+            }
+        }
+        self.fermer(&mut lettre);
+        &self.mots
+    }
 }
 
 /// Les lignes en coordonnées machine (G28, G30, G53) ne comptent pas.
 pub fn lire(texte: &str) -> Fichier {
-    let mut f = Fichier::default();
+    static SUIVANT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let mut f = Fichier { id: SUIVANT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), ..Default::default() };
+    let mut lecteur = Mots::default();
     let (mut absolu, mut unite, mut mode, mut a_plat) = (true, 1.0, 0, true);
     let mut bords: Vec<[f32; 2]> = vec![];
     let mut p: [Option<f64>; 3] = [None; 3];
@@ -122,7 +137,7 @@ pub fn lire(texte: &str) -> Fichier {
         if ligne.trim_start().starts_with('%') {
             continue;
         }
-        let m = mots(ligne);
+        let m = lecteur.lire(ligne);
         let mut machine = false;
         for &(_, v) in m.iter().filter(|x| x.0 == 'G') {
             match (v * 10.0).round() as i32 {
@@ -237,6 +252,41 @@ mod essais {
         let long: String = (0..130_000).map(|i| format!("X{} Y{}\n", i % 7, i % 5)).collect();
         assert!(lire(&format!("G90 G0 X0 Y0 Z0\nG1\n{long}X99 Y0")).contour.contains(&[99.0, 0.0]));
         assert!(lire("G0 X1 Y1 Z1").contour.is_empty());
+    }
+    /// Mesure, pas contrôle : `cargo test --release vitesse -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn vitesse() {
+        let mut g = String::from("G90 G21\nG0 X0 Y0 Z5\n");
+        for i in 0..400_000 {
+            let (x, y) = (i % 211, i % 97);
+            g += &match i % 4 {
+                0 => format!("G1 X{x}.125 Y{y}.5 Z-1.25 F900 (passe {i})\n"),
+                1 => format!("X{y}.25 Y{x}.75\n"),
+                2 => format!("G2 X{x} Y{y} I2.5 J-1.5\n"),
+                _ => format!("G0 Z5 ; dégagement\nG0 X{x} Y{y}\n"),
+            };
+        }
+        let debut = std::time::Instant::now();
+        let f = lire(&g);
+        println!("{} Mo, {} segments, {} points de contour : {:?}", g.len() >> 20, f.trajet.len(), f.contour.len(), debut.elapsed());
+    }
+    #[test]
+    fn mots_et_commentaires() {
+        let mut m = Mots::default();
+        assert_eq!(m.lire("g1 x-1.5Y+2 (Z-9) f 1 0 0 ; X7"), [('G', 1.0), ('X', -1.5), ('Y', 2.0), ('F', 100.0)]);
+        // le tampon ne garde rien de la ligne d'avant, même coupée au milieu d'un nombre
+        assert_eq!(m.lire("X12"), [('X', 12.0)]);
+        assert_eq!(m.lire("M30"), [('M', 30.0)]);
+        assert_eq!(m.lire("X Y3"), [('Y', 3.0)]);
+    }
+    /// Deux lectures, même du même texte, ne portent jamais le même numéro : l'aperçu d'un fichier
+    /// ne peut pas être pris pour celui d'un autre.
+    #[test]
+    fn numero_unique() {
+        let (a, b) = (lire("G0 X1 Y1 Z1"), lire("G0 X1 Y1 Z1"));
+        assert!(a.id != 0 && a.id != b.id);
+        assert_eq!(Fichier::default().id, 0);
     }
     #[test]
     fn arcs() {
