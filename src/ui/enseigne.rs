@@ -40,7 +40,7 @@ impl App {
         let Some(s) = &mut self.enseigne else { return false };
         // compté depuis la première image affichée, pas depuis le lancement
         let mut h = s.debut.get_or_insert_with(Instant::now).elapsed().as_secs_f32();
-        let occupee = e.usine() || !matches!(e.mach.as_str(), "" | "Idle" | "Sleep");
+        let occupee = e.usine() || !e.mach.au_repos();
         let tout = Rect::from_min_size(Pos2::ZERO - t.o, t.ui.ctx().content_rect().size());
         if h > FIN_S || occupee || t.touche("Passer", tout, true).0 {
             self.enseigne = None;

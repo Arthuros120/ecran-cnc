@@ -3,7 +3,7 @@
 //! Il demande à gSender de l'ouvrir seulement quand on touche la CNC dans la liste, et qu'aucune n'est connectée.
 //! Il charge un fichier seulement quand on le choisit à l'écran, machine au repos, et ne le démarre jamais avec.
 
-use crate::etat::{Etat, Palpage, CALE, DESCENTE, HORS_COURSE};
+use crate::etat::{CALE, DESCENTE, Etat, Flux, HORS_COURSE, Machine, Palpage};
 use crate::fichiers::Apercu;
 use crate::reveil::Reveil;
 use serde_json::{json, Value};
@@ -239,7 +239,7 @@ impl Liaison {
         self.etat().connexion = None;
         self.a_part(move |l| {
             // gSender accepte aussi une carte muette : la CNC peut être éteinte et son USB alimenté par le Pi
-            let vivante = ok && l.attendre(6000, |e| !e.mach.is_empty());
+            let vivante = ok && l.attendre(6000, |e| e.mach != Machine::Inconnue);
             l.etat().dire(match (ok, vivante) {
                 (true, true) => "CNC connectée. Dans gSender, touchez aussi « Connect to CNC ».",
                 (true, false) => "La CNC ne répond pas. Vérifiez qu’elle est allumée.",
@@ -262,13 +262,13 @@ impl Liaison {
                 return l.etat().dire("Un capteur est enfoncé à l’opposé du Home. Écartez l’axe à la main, puis recommencez.");
             }
             l.cmd(json!(["homing"]));
-            l.verifier(|e| e.home_en_cours.is_some() || e.home || e.mach == "Alarm");
+            l.verifier(|e| e.home_en_cours.is_some() || e.home || e.mach == Machine::Alarm);
         });
     }
     /// Un déplacement relatif. En diagonale, X et Y partent ensemble, en ligne droite.
     pub fn jog(&self, d: [f64; 3]) {
         let mut e = self.etat();
-        if e.usine() || e.trajet || !["Idle", "Jog"].contains(&e.mach.as_str()) {
+        if e.usine() || e.trajet || !matches!(e.mach, Machine::Idle | Machine::Jog) {
             return e.dire("La machine est occupée.");
         }
         drop(e);
@@ -361,7 +361,7 @@ impl Liaison {
         self.a_part(move |l| {
             l.cmd(json!(["gcode", "$J=G21G90G53Z-1F1000"]));
             // l'axe Z peut mettre 45 s à remonter toute sa course
-            let haut = l.arrivee(90_000, |e| e.mach == "Idle" && e.mpos[2] > -1.2);
+            let haut = l.arrivee(90_000, |e| e.mach == Machine::Idle && e.mpos[2] > -1.2);
             if !l.etat().trajet {
                 return;
             }
@@ -405,18 +405,18 @@ impl Liaison {
                 }
                 let ici = [e.wpos[0], e.wpos[1]];
                 let pres = |q: [f64; 2]| (ici[0] - q[0]).hypot(ici[1] - q[1]) < 0.1;
-                if e.mach != "Idle" {
+                if e.mach != Machine::Idle {
                     immobile = Instant::now();
                     bouge |= parti > 0;
                 }
-                if parti == points.len() && e.mach == "Idle" && pres(fin) && (bouge || immobile.elapsed() > Duration::from_millis(1200)) {
+                if parti == points.len() && e.mach == Machine::Idle && pres(fin) && (bouge || immobile.elapsed() > Duration::from_millis(1200)) {
                     return Some(true);
                 }
                 if e.alarme.is_some() || immobile.elapsed() > Duration::from_secs(3) {
                     return Some(false);
                 }
                 fait = avancee(&route[..=parti], fait, ici);
-                if e.mach == "Idle" && pres(route[parti]) {
+                if e.mach == Machine::Idle && pres(route[parti]) {
                     fait = parti;
                 }
                 while parti < points.len() && parti < fait + EN_AVANCE {
@@ -432,7 +432,7 @@ impl Liaison {
     pub(crate) fn arrivee(&self, ms: u64, la: impl Fn(&Etat) -> bool) -> bool {
         let (mut immobile, mut ok) = (Instant::now(), false);
         self.attendre(ms, |e| {
-            if e.mach != "Idle" {
+            if e.mach != Machine::Idle {
                 immobile = Instant::now();
             }
             ok = la(e);
@@ -465,12 +465,12 @@ impl Liaison {
         let ok = self.etat().empechement().is_none();
         if ok {
             self.cmd(json!(["gcode:start"]));
-            self.verifier(|e| e.flux == "running");
+            self.verifier(|e| e.flux == Flux::Running);
         }
     }
     pub fn pause(&self) {
         self.cmd(json!(["gcode:pause"]));
-        self.verifier(|e| e.flux == "paused" || e.flux == "idle");
+        self.verifier(|e| e.flux == Flux::Paused || e.flux == Flux::Idle);
     }
     pub fn reprendre(&self) {
         self.cmd(json!(["gcode:resume"]));
@@ -483,7 +483,7 @@ impl Liaison {
         if std::mem::replace(&mut e.stop_en_cours, true) {
             return;
         }
-        let en_marche = e.mach == "Run";
+        let en_marche = e.mach == Machine::Run;
         drop(e);
         self.a_part(move |l| {
             // On freine d'abord jusqu'à l'arrêt complet : couper en plein mouvement ferait perdre la position.
@@ -491,13 +491,13 @@ impl Liaison {
                 l.cmd(json!(["gcode:pause"]));
                 let mut calme = 0;
                 l.attendre(5000, |e| {
-                    let repos = e.mach == "Idle";
-                    calme = if repos || (e.mach == "Hold" && e.sous == 0) { calme + 1 } else { 0 };
+                    let repos = e.mach == Machine::Idle;
+                    calme = if repos || (e.mach == Machine::Hold && e.sous == 0) { calme + 1 } else { 0 };
                     calme > if repos { 12 } else { 1 }
                 });
             }
             l.cmd(json!(["gcode:stop", {"force": true}]));
-            let ok = l.attendre(3000, |e| e.flux == "idle");
+            let ok = l.attendre(3000, |e| e.flux == Flux::Idle);
             let mut e = l.etat();
             if !ok {
                 e.dire("La CNC n’a pas répondu. Utilisez l’arrêt d’urgence.");

@@ -4,7 +4,7 @@ use super::base::*;
 use super::{App, Page, CENTRE};
 use ecran_cnc_coeur::calibrage::Etape;
 use ecran_cnc_coeur::configs::{self, ecarts, quand, Resultat};
-use ecran_cnc_coeur::etat::{fr, Etat};
+use ecran_cnc_coeur::etat::{Etat, Flux, Machine, fr};
 use ecran_cnc_coeur::Commande;
 use ecran_cnc_coeur::gcode::Fichier;
 use ecran_cnc_coeur::maj::{Suivi, REDEMARRER, VERSION};
@@ -173,7 +173,7 @@ impl App {
         if e.home_en_cours.is_some() || e.palpage.as_ref().is_some_and(|p| p.lance_ici) {
             return self.vue_mouvement(t, f, e);
         }
-        if e.mach == "Hold" || e.mach == "Door" {
+        if e.mach == Machine::Hold || e.mach == Machine::Door {
             return self.vue_attente(t);
         }
         if e.fini.is_some() && !annexe {
@@ -206,7 +206,7 @@ impl App {
         super::essai::titre("Accueil");
         t.ligne(24.0, 44.0, GAUCHE, &heure(), P::Etroit, 50.0, ENCRE, 200.0);
         let (etat, c) = match () {
-            _ if e.deplace() || e.mach == "Run" => ("La machine bouge", BLEU),
+            _ if e.deplace() || e.mach == Machine::Run => ("La machine bouge", BLEU),
             _ if !e.home => ("Home à faire", Color32::from_rgb(0x8A, 0x5A, 0x00)),
             _ if e.fait >= 6 => ("Prête à usiner", VERT),
             _ => ("Prête", VERT),
@@ -317,7 +317,7 @@ impl App {
 
     fn etape(&mut self, t: &mut Toile, f: &mut Frame, e: &Etat) {
         let libre = e.libre();
-        let peut_home = libre || (e.mach == "Alarm" && !e.usine());
+        let peut_home = libre || (e.mach == Machine::Alarm && !e.usine());
         let (titre, clip, aide) = match e.fait {
             0 => ("Faire le Home", Clip::Home, "Dégagez la machine. Le Z monte, puis X et Y vont en butée."),
             1 => ("Brider la pièce", Clip::Piece, "Poussez la pièce contre la butée, puis serrez les brides."),
@@ -569,7 +569,7 @@ impl App {
     // ---------- pendant un mouvement ----------
 
     fn vue_travail(&mut self, t: &mut Toile, f: &mut Frame, e: &Etat) {
-        let pause = e.flux == "paused";
+        let pause = e.flux == Flux::Paused;
         let (fond, encre, creux) = if pause { (JAUNE, ENCRE, Color32::from_rgb(0xB8, 0x7F, 0x00)) } else { (VERT, BLANC, VERT_NUIT) };
         t.aplat(PLEIN, fond, 0);
         let titre = if e.stop_en_cours { "Arrêt en cours" } else if pause { "En pause" } else { "Usinage en cours" };

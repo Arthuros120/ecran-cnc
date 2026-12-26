@@ -4,7 +4,7 @@
 //! écrites dans un fichier : si l'écran, gSender ou le Pi s'arrête en route, elles sont remises à la reprise.
 //! Les butées logicielles ($20) restent actives, avec une limite à peine agrandie : jamais de course libre.
 
-use crate::etat::{fr, Etat, Reglages};
+use crate::etat::{Etat, Machine, Reglages, fr};
 use crate::gsender::Liaison;
 use serde_json::json;
 use std::path::PathBuf;
@@ -225,7 +225,7 @@ impl Liaison {
         if !a_remettre() {
             return;
         }
-        let repos = |e: &Etat| e.calibrage.is_none() && !e.trajet && !e.usine() && e.port.is_some() && matches!(e.mach.as_str(), "Idle" | "Alarm");
+        let repos = |e: &Etat| e.calibrage.is_none() && !e.trajet && !e.usine() && e.port.is_some() && matches!(e.mach, Machine::Idle | Machine::Alarm);
         if !repos(&self.etat()) {
             return;
         }
@@ -243,7 +243,7 @@ impl Liaison {
         continuer()?;
         self.cmd(json!(["gcode", "M5"]));
         self.cmd(json!(["gcode", "$J=G21G90G53Z-1F1000"]));
-        let haut = self.arrivee(90_000, |e| e.alarme.is_some() || (e.mach == "Idle" && e.mpos[2] > -1.2));
+        let haut = self.arrivee(90_000, |e| e.alarme.is_some() || (e.mach == Machine::Idle && e.mpos[2] > -1.2));
         continuer()?;
         if self.etat().alarme.is_some() {
             return Err(EN_ALARME);
@@ -257,7 +257,7 @@ impl Liaison {
         // jusqu'ici, la limite actuelle a déjà été vérifiée
         let depart = (c.ancien - DOUCEMENT).max(place(&self.etat()));
         aller(depart, 1000);
-        let arrive = self.arrivee(120_000, |e| e.alarme.is_some() || (e.mach == "Idle" && (place(e) - depart).abs() < 0.1));
+        let arrive = self.arrivee(120_000, |e| e.alarme.is_some() || (e.mach == Machine::Idle && (place(e) - depart).abs() < 0.1));
         continuer_ou_alarme(&self.etat())?;
         let (mut avant, mut but) = (0.0, depart);
         if !arrive {
@@ -271,7 +271,7 @@ impl Liaison {
                 }
                 // l'utilisateur avance avec les boutons, jusqu'au bout ou jusqu'au capteur
                 self.attendre(15 * 60_000, |e| {
-                    if e.mach == "Idle" {
+                    if e.mach == Machine::Idle {
                         avant = place(e);
                     }
                     but = avant + 1.0;
@@ -288,7 +288,7 @@ impl Liaison {
                         return Err("Le capteur n’a pas été touché. Mesurez cet axe à la main.");
                     }
                     aller(but, 200);
-                    let ok = self.arrivee(8000, |e| e.alarme.is_some() || (e.mach == "Idle" && (place(e) - but).abs() < 0.05));
+                    let ok = self.arrivee(8000, |e| e.alarme.is_some() || (e.mach == Machine::Idle && (place(e) - but).abs() < 0.05));
                     continuer_ou_alarme(&self.etat())?;
                     if alarme(&self.etat()) {
                         break;
@@ -313,7 +313,7 @@ impl Liaison {
             let vu = self.attendre(2500, |e| e.capteurs[i]);
             let lu = place(&self.etat());
             self.cmd(json!(["unlock"]));
-            if !self.attendre(3000, |e| e.mach == "Idle") {
+            if !self.attendre(3000, |e| e.mach == Machine::Idle) {
                 return Err("La CNC reste bloquée. Éteignez-la et écartez l’axe du capteur à la main.");
             }
             if !vu {
@@ -327,7 +327,7 @@ impl Liaison {
         // s'écarter du capteur avant tout Home : un capteur resté enfoncé fausserait le Home
         let recul = bout - 4.0;
         aller(recul, 200);
-        let libre = self.arrivee(30_000, |e| e.alarme.is_some() || (e.mach == "Idle" && (place(e) - recul).abs() < 1.5)) && self.etat().alarme.is_none() && self.attendre(1500, |e| !e.capteurs[i]);
+        let libre = self.arrivee(30_000, |e| e.alarme.is_some() || (e.mach == Machine::Idle && (place(e) - recul).abs() < 1.5)) && self.etat().alarme.is_none() && self.attendre(1500, |e| !e.capteurs[i]);
         continuer()?;
         if !libre {
             return Err("L’axe ne s’est pas écarté du capteur. Écartez-le à la main avant de refaire le Home.");
@@ -349,7 +349,7 @@ impl Liaison {
     pub fn avancer_a_l_oeil(&self, pas: f64) {
         let e = self.etat();
         let Some(c) = e.calibrage.clone().filter(|c| c.etape == Etape::Oeil) else { return };
-        if e.mach != "Idle" {
+        if e.mach != Machine::Idle {
             return;
         }
         let ici = e.mpos[c.axe] * c.sens;

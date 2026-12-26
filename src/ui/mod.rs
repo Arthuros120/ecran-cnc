@@ -163,7 +163,7 @@ impl App {
         if touche {
             self.touche = Instant::now();
         }
-        let occupee = e.usine() || !matches!(e.mach.as_str(), "" | "Idle" | "Sleep") || e.home_en_cours.is_some() || e.palpage.is_some() || e.calibrage.is_some();
+        let occupee = e.usine() || !e.mach.au_repos() || e.home_en_cours.is_some() || e.palpage.is_some() || e.calibrage.is_some();
         if occupee {
             self.touche = Instant::now();
             self.veille = None;

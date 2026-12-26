@@ -4,7 +4,7 @@ use super::base::*;
 use super::vues::{BARRE, GAUCHE, SUR_BLEU};
 use super::{App, Page, CENTRE};
 use ecran_cnc_coeur::calibrage::{Calibrage, Etape, AXES};
-use ecran_cnc_coeur::etat::{fr, Etat};
+use ecran_cnc_coeur::etat::{Etat, Machine, fr};
 use ecran_cnc_coeur::Commande;
 use eframe::egui::{pos2, Color32, Pos2};
 
@@ -121,11 +121,11 @@ impl App {
                     }
                 }
                 for (nom, x, k) in [("Reculer", 24.0, -1.0), ("Avancer", 278.0, 1.0)] {
-                    if t.bouton(nom, r(x, 246.0, 240.0, 96.0), nom, if k > 0.0 { style(BLEU, BLANC, 30.0) } else { style(BLANC, ENCRE, 30.0).bord(ENCRE) }, e.mach == "Idle") {
+                    if t.bouton(nom, r(x, 246.0, 240.0, 96.0), nom, if k > 0.0 { style(BLEU, BLANC, 30.0) } else { style(BLANC, ENCRE, 30.0).bord(ENCRE) }, e.mach == Machine::Idle) {
                         self.faire(Commande::AvancerALOeil(self.pas * k));
                     }
                 }
-                let ok = e.mach == "Idle";
+                let ok = e.mach == Machine::Idle;
                 if t.tenir("C’est le bout", r(24.0, 360.0, 494.0, 96.0), "C’est le bout", "Maintenir appuyé", if ok { style(VERT, BLANC, 30.0).jauge(VERT_NUIT) } else { style(ETEINT, GRIS, 30.0) }, TENIR, ok) {
                     self.faire(Commande::AuBout);
                 }
@@ -160,7 +160,7 @@ impl App {
         if t.bouton("Stop", r(548.0, 20.0, 228.0, 436.0), "Stop", style(ROUGE_TEXTE, BLANC, 44.0), true) {
             self.faire(Commande::ArreterDeplacement);
             // un Home ne s'arrête que par la remise à zéro de la carte
-            if e.home_en_cours.is_some() || e.mach == "Home" {
+            if e.home_en_cours.is_some() || e.mach == Machine::Home {
                 self.faire(Commande::Couper);
             }
         }

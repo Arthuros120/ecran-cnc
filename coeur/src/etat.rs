@@ -17,6 +17,67 @@ pub const HORS_COURSE: &str = "Ça sort de la course de la machine. Décalez la 
 
 pub type Reglages = BTreeMap<u32, String>;
 
+/// L'état de la carte GRBL, sous les noms que GRBL lui donne.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Machine {
+    /// La carte n'a encore rien dit.
+    #[default]
+    Inconnue,
+    Idle,
+    Run,
+    Hold,
+    Jog,
+    Alarm,
+    Door,
+    Check,
+    Home,
+    Sleep,
+    /// Un état que cet écran ne connaît pas : la machine est alors tenue pour occupée.
+    Autre,
+}
+impl Machine {
+    fn lire(nom: &str) -> Self {
+        match nom {
+            "" => Machine::Inconnue,
+            "Idle" => Machine::Idle,
+            "Run" => Machine::Run,
+            "Hold" => Machine::Hold,
+            "Jog" => Machine::Jog,
+            "Alarm" => Machine::Alarm,
+            "Door" => Machine::Door,
+            "Check" => Machine::Check,
+            "Home" => Machine::Home,
+            "Sleep" => Machine::Sleep,
+            _ => Machine::Autre,
+        }
+    }
+    /// Rien ne bouge et rien n'est en attente : la veille et l'écran de démarrage sont permis.
+    pub fn au_repos(self) -> bool {
+        matches!(self, Machine::Inconnue | Machine::Idle | Machine::Sleep)
+    }
+}
+
+/// Où en est l'envoi du fichier par gSender (« workflow »).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Flux {
+    #[default]
+    Idle,
+    Running,
+    Paused,
+    /// Un état que cet écran ne connaît pas : compté comme un usinage en cours.
+    Autre,
+}
+impl Flux {
+    fn lire(nom: &str) -> Self {
+        match nom {
+            "idle" => Flux::Idle,
+            "running" => Flux::Running,
+            "paused" => Flux::Paused,
+            _ => Flux::Autre,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Palpage {
     pub lance_ici: bool,
@@ -47,14 +108,14 @@ pub struct Etat {
     pub connexion: Option<String>,
     pub lien: bool,
     pub port: Option<String>,
-    pub mach: String,
+    pub mach: Machine,
     pub sous: i64,
     pub alarme: Option<String>,
     pub mpos: [f64; 3],
     pub wpos: [f64; 3],
     pub wco: Option<[f64; 3]>,
     pub contact: bool,
-    pub flux: String,
+    pub flux: Flux,
     pub job: Travail,
     pub course: Option<f64>,
     pub fichier: Option<String>,
@@ -126,7 +187,7 @@ pub type Commandes = Vec<Value>;
 
 impl Etat {
     pub fn nouveau() -> Self {
-        Etat { flux: "idle".into(), ..Default::default() }
+        Etat::default()
     }
 
     pub fn dire(&mut self, t: impl Into<String>) {
@@ -171,14 +232,14 @@ impl Etat {
     }
 
     pub fn libre(&self) -> bool {
-        self.mach == "Idle" && self.flux == "idle" && !self.trajet
+        self.mach == Machine::Idle && self.flux == Flux::Idle && !self.trajet
     }
     /// Un déplacement que le bouton Stop peut arrêter.
     pub fn deplace(&self) -> bool {
-        self.mach == "Jog" || self.trajet
+        self.mach == Machine::Jog || self.trajet
     }
     pub fn usine(&self) -> bool {
-        self.flux != "idle"
+        self.flux != Flux::Idle
     }
 
     fn charger(&mut self, gcode: Option<&str>, nom: Option<String>) {
@@ -220,14 +281,14 @@ impl Etat {
             }
             "controller:state" => self.machine(&arg(1)["status"]),
             "homing:has-homed" => {
-                if vrai(arg(0)) && self.home_en_cours.is_none() && self.mach != "Alarm" && !self.home && !self.arret {
+                if vrai(arg(0)) && self.home_en_cours.is_none() && self.mach != Machine::Alarm && !self.home && !self.arret {
                     self.home = true;
                     self.fait = self.fait.max(1);
                 }
             }
             "serialport:read" => {
                 let l = arg(0).as_str().unwrap_or("").trim();
-                if l == "ok" && self.mach != "Alarm" && self.home_en_cours.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
+                if l == "ok" && self.mach != Machine::Alarm && self.home_en_cours.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
                     self.home_en_cours = None;
                     self.home = true;
                     self.arret = false;
@@ -259,7 +320,7 @@ impl Etat {
                     pause_erreur: texte(&r["err"]),
                 };
             }
-            "workflow:state" => self.travail(arg(0).as_str().unwrap_or("idle")),
+            "workflow:state" => self.travail(Flux::lire(arg(0).as_str().unwrap_or("idle"))),
             "error" => {
                 let e = arg(0);
                 let vraie_alarme = e["type"] == "ALARM" && texte(&e["code"]).is_some_and(|c| c.parse::<u32>().is_ok());
@@ -267,7 +328,7 @@ impl Etat {
                     // Home interrompu ou refusé : la machine reste à considérer en alarme
                     self.home_en_cours = None;
                     self.home = false;
-                    self.mach = "Alarm".into();
+                    self.mach = Machine::Alarm;
                     self.alarme = texte(&e["code"]).filter(|_| vraie_alarme).or(Some("?".into()));
                 }
                 if e.is_object() && e["type"] != "ALARM" {
@@ -292,12 +353,12 @@ impl Etat {
     }
 
     fn machine(&mut self, st: &Value) {
-        let nouveau = st["activeState"].as_str().unwrap_or("");
+        let nouveau = Machine::lire(st["activeState"].as_str().unwrap_or(""));
         // Home lancé depuis une alarme : gSender répète parfois l'ancien état juste après le départ.
         // Une vraie alarme passe d'abord par « error », qui efface `home_en_cours`.
-        let perime = nouveau == "Alarm" && self.home_en_cours.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
-        let nouveau = if perime { "Home" } else { nouveau };
-        let avant = std::mem::replace(&mut self.mach, nouveau.into());
+        let perime = nouveau == Machine::Alarm && self.home_en_cours.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+        let nouveau = if perime { Machine::Home } else { nouveau };
+        let avant = std::mem::replace(&mut self.mach, nouveau);
         self.sous = num(&st["subState"]) as i64;
         self.mpos = axes(&st["mpos"]).unwrap_or(self.mpos);
         self.wpos = axes(&st["wpos"]).unwrap_or(self.wpos);
@@ -310,14 +371,14 @@ impl Etat {
                 c.capteur += 1;
             }
         }
-        if self.mach == "Home" && avant != "Home" {
+        if self.mach == Machine::Home && avant != Machine::Home {
             self.home_en_cours = Some(Instant::now());
             self.home = false;
             self.fait = 0;
             self.arret = false;
             self.fini = None;
         }
-        if self.mach == "Alarm" {
+        if self.mach == Machine::Alarm {
             self.alarme = texte(&st["alarmCode"]).or(Some("?".into()));
             self.home = false;
             self.fait = 0;
@@ -341,7 +402,7 @@ impl Etat {
     /// Le zéro Z posé doit correspondre à la cale de 1,6 mm.
     pub fn verifier_palpage(&mut self) {
         let Some(Palpage { prb: Some(prb), vu: Some(vu), .. }) = self.palpage else { return };
-        let (true, Some(wco)) = (self.mach == "Idle", self.wco) else { return };
+        let (true, Some(wco)) = (self.mach == Machine::Idle, self.wco) else { return };
         let cale = prb - wco[2];
         if (cale - CALE).abs() < 0.15 && vu.elapsed() > Duration::from_millis(600) {
             self.palpage = None;
@@ -357,8 +418,8 @@ impl Etat {
         }
     }
 
-    fn travail(&mut self, w: &str) {
-        if self.usine() && w == "idle" {
+    fn travail(&mut self, w: Flux) {
+        if self.usine() && w == Flux::Idle {
             let j = &self.job;
             self.stop_en_cours = false;
             if j.fin > 0.0 && j.total > 0.0 && j.recu >= j.total {
@@ -369,14 +430,14 @@ impl Etat {
                 self.fait = 0;
             }
         }
-        if w == "running" {
+        if w == Flux::Running {
             self.fini = None;
             self.arret = false;
             self.palpage = None;
             // gSender passe avant tout : une mesure en attente est abandonnée
             self.calibrage = None;
         }
-        self.flux = w.into();
+        self.flux = w;
     }
 
     /// Course encore disponible sous le zéro pièce, en mm.
@@ -551,6 +612,19 @@ mod essais {
         assert!(!e.trajet);
     }
     #[test]
+    fn etats_inconnus() {
+        let mut e = pret();
+        // un état de carte inconnu : ni libre, ni au repos
+        etat(&mut e, "Tool", 0.0, -60.0);
+        assert!(e.mach == Machine::Autre && !e.libre() && !e.mach.au_repos());
+        etat(&mut e, "Idle", 0.0, -60.0);
+        assert!(e.libre());
+        // un état d'envoi inconnu compte comme un usinage : Démarrer reste bloqué
+        e.evenement("workflow:state", &[json!("mystère")]);
+        assert!(e.usine() && !e.libre());
+        assert!(Etat::default().mach == Machine::Inconnue && Etat::default().mach.au_repos() && !Etat::default().usine());
+    }
+    #[test]
     fn nombres() {
         assert_eq!(fr(-0.04, 1), "0,0");
         assert_eq!(fr(-1.25, 2), "\u{2212}1,25");
@@ -565,7 +639,7 @@ mod essais {
             etat(e, "Home", json!(1));
             e.evenement("error", &[json!({"type": "ALARM", "code": "Homing"})]);
             etat(e, "Alarm", json!("Homing"));
-            assert!(e.mach == "Home" && e.alarme.is_none() && !e.home);
+            assert!(e.mach == Machine::Home && e.alarme.is_none() && !e.home);
             e.home_en_cours = Instant::now().checked_sub(Duration::from_secs(1));
         };
         let mut e = Etat::default();
