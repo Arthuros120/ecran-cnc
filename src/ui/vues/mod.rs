@@ -5,6 +5,7 @@ mod configurations;
 mod connexion;
 mod deplacement;
 mod fichiers;
+mod journal;
 mod parametres;
 mod preparation;
 mod telephone;
@@ -179,8 +180,12 @@ fn icone(t: &Toile, i: Icone, m: Pos2, c: Color32) {
 impl App {
     /// L'état de la machine passe avant la page choisie.
     pub(in crate::ui) fn vue(&mut self, t: &mut Toile, f: &mut Frame, e: &Etat) {
+        if self.page != Page::Journal {
+            self.journal_tel = false;
+            self.service_journal = None;
+        }
         // le téléphone et les paramètres servent aussi quand la CNC est éteinte
-        let annexe = matches!(self.page, Page::Telephone | Page::Parametres) && e.alarme.is_none();
+        let annexe = matches!(self.page, Page::Telephone | Page::Parametres | Page::Journal) && e.alarme.is_none();
         if !e.lien && !annexe {
             return self.vue_absente(
                 t,
@@ -223,6 +228,7 @@ impl App {
             Page::Telephone => self.vue_telephone(t),
             Page::Parametres => self.vue_parametres(t, e),
             Page::Limites => self.vue_limites(t, e),
+            Page::Journal => self.vue_journal(t),
         }
     }
 

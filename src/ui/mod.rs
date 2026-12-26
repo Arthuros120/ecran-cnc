@@ -29,6 +29,7 @@ pub enum Page {
     Telephone,
     Parametres,
     Limites,
+    Journal,
 }
 
 #[derive(Default)]
@@ -52,6 +53,10 @@ pub struct App {
     configs: VueConfigs,
     fichiers: Explorateur,
     page_fichiers: usize,
+    page_journal: usize,
+    journal_tel: bool,
+    /// La page du journal pour un téléphone, ouverte seulement pendant que son QR code est affiché.
+    service_journal: Option<ecran_cnc_coeur::journal::Service>,
     liste_demandee: Option<Instant>,
     autres_ports: bool,
     pas: f64,
@@ -95,6 +100,9 @@ impl App {
             configs: VueConfigs::default(),
             fichiers: Explorateur::default(),
             page_fichiers: 0,
+            page_journal: 0,
+            journal_tel: false,
+            service_journal: None,
             liste_demandee: None,
             autres_ports: false,
             pas: 1.0,

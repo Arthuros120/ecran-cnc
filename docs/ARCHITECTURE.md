@@ -35,6 +35,7 @@ mais seulement pour le confort.
 | `calibrage.rs` | mesure des limites `$130`, `$131`, `$132` |
 | `configs.rs` | versions numérotées des réglages |
 | `reglages.rs` | `parametres.json` |
+| `journal.rs` | journal de bord : un fil compare l'état cinq fois par seconde et note ce qui a changé ; page en lecture seule pour un téléphone (port 8101), ouverte seulement pendant que son QR code est affiché |
 | `maj.rs` | mises à jour depuis GitHub |
 | `reveil.rs` | `Reveil` |
 | `tests/commandes.rs` | essais des règles de sécurité, par les commandes, sans écran ni machine |

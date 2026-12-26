@@ -33,6 +33,12 @@ Ces essais tournent à chaque pull request.
 - Changer un réglage de la carte, sauf une limite mesurée et validée.
 - Installer une mise à jour pendant un usinage ou une préparation.
 
+## La page du journal
+
+Pendant que le QR code du journal est affiché, l'écran écoute sur le port 8101 du réseau de la maison.
+Cette page ne lit rien de ce qu'on lui envoie : elle rend toujours le texte du journal, et rien d'autre.
+Elle se ferme dès qu'on quitte l'écran du journal.
+
 ## Limites connues
 
 Ces règles sont vérifiées avec une machine simulée. Elles ne remplacent pas un essai sur la vraie CNC

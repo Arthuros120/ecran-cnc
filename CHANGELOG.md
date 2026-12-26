@@ -1,8 +1,14 @@
 # Journal des versions
 
-## À venir
+## 2.4.0
 
-Rien ne change dans les écrans ni dans les gestes. Le travail est à l'intérieur.
+- **Journal de bord** (Paramètres > Journal de bord) : l'écran note, avec la date et l'heure, les connexions et coupures
+  de la CNC et de gSender, les alarmes, le Home, les usinages (démarrés, en pause, terminés, arrêtés) et les messages
+  affichés. Les 400 dernières lignes sont gardées dans `~/.config/ecran-cnc/journal.txt`.
+  « Lire sur téléphone » affiche un QR code : le journal s'ouvre en texte, à copier ou à envoyer.
+  Cette page ne commande rien et se ferme quand on quitte l'écran du journal.
+
+Le reste du travail est à l'intérieur ; les autres écrans et les gestes ne changent pas.
 
 - **Cœur et interface séparés**, comme dans Tauri : l'interface lit l'état, demande par des commandes, et se fait réveiller.
   Le cœur se compile et s'essaie sans écran. Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

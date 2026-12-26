@@ -5,6 +5,7 @@
 
 use crate::etat::{Etat, Flux, Lecture, Machine, Palpage, CALE, DESCENTE, HORS_COURSE};
 use crate::fichiers::Apercu;
+use crate::journal::{changements, Journal, Resume};
 use crate::reveil::Reveil;
 use serde_json::{json, Value};
 use std::net::{IpAddr, TcpStream, UdpSocket};
@@ -26,6 +27,7 @@ pub struct Liaison {
     reveil: Reveil,
     /// Le dernier fichier choisi à l'écran : gSender le renvoie juste après, inutile de le relire.
     montre: Arc<Mutex<Option<Lu>>>,
+    pub(crate) journal: Arc<Mutex<Journal>>,
     /// Vrai sans gSender : une machine simulée répond à sa place.
     simulee: bool,
 }
@@ -54,6 +56,7 @@ impl Liaison {
             vers,
             reveil,
             montre: Default::default(),
+            journal: Arc::new(Mutex::new(Journal::ouvrir(&crate::journal::chemin()))),
             simulee: false,
         };
         let sortie: Arc<Mutex<Option<WebSocket<TcpStream>>>> = Default::default();
@@ -73,6 +76,7 @@ impl Liaison {
             vers,
             reveil,
             montre: Default::default(),
+            journal: Default::default(),
             simulee: true,
         };
         let prise = Prise { l: l.clone(), file };
@@ -83,6 +87,21 @@ impl Liaison {
     /// Les deux surveillances de fond, avec gSender comme avec une machine simulée : chercher la CNC et remettre
     /// les réglages d'une mesure de limite interrompue, toutes les 2 s ; suivre un palpage, toutes les 300 ms.
     fn veiller(&self) {
+        self.journal().noter(format!("Écran démarré, version {}.", env!("CARGO_PKG_VERSION")));
+        let j = self.clone();
+        thread::spawn(move || {
+            let mut avant = Resume::de(&j.etat());
+            loop {
+                thread::sleep(Duration::from_millis(200));
+                let apres = Resume::de(&j.etat());
+                let lignes = changements(&avant, &apres);
+                if !lignes.is_empty() {
+                    let mut journal = j.journal();
+                    lignes.into_iter().for_each(|l| journal.noter(l));
+                }
+                avant = apres;
+            }
+        });
         let b = self.clone();
         thread::spawn(move || loop {
             if !b.simulee {
@@ -101,6 +120,9 @@ impl Liaison {
                 c.reveil.maintenant();
             }
         });
+    }
+    pub fn journal(&self) -> MutexGuard<'_, Journal> {
+        self.journal.lock().unwrap_or_else(|p| p.into_inner())
     }
     pub fn reveiller(&self) {
         self.reveil.maintenant();

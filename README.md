@@ -16,6 +16,7 @@ la connexion de la CNC et ne change aucun réglage, sauf une limite de course me
 - **Limites de la machine** : mesure la course X, Y et Z avec le capteur de fin de course (essayé d'abord au doigt) ou à la main, puis propose la limite `$130`, `$131` ou `$132` avec 2 mm de marge. Les réglages changés pendant la mesure sont gardés dans `~/.config/ecran-cnc/calibrage-en-cours.json` et remis tout seuls si elle est interrompue.
 - **Téléphone et tablette** : un QR code ouvre gSender.
 - **Configurations** : versions numérotées des réglages, au format « Import » de gSender.
+- **Journal de bord** (dans Paramètres) : connexions, coupures, alarmes et usinages, datés ; un QR code l'ouvre en texte sur un téléphone, le temps que l'écran du journal est affiché.
 - **Quitter vers le bureau** (dans Paramètres) : rend le petit écran au Raspberry Pi ; un bouton « Ouvrir l'écran CNC » y reste pour revenir.
 - **Écran de démarrage** : une fraise taille l'enseigne « Hamelin Engineering ». Un appui le passe.
 - **Veille**, **paramètres** et **mises à jour automatiques**.

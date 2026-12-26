@@ -222,6 +222,15 @@ def parcours(e):
     e.voir(titre="Limites de la machine", bouton="X À la main")
     e.toucher("Retour")
     e.voir(titre="Accueil")
+    e.toucher("Paramètres")
+    e.toucher("Journal")
+    e.voir(titre="Journal de bord", bouton="Anciens")
+    e.toucher("Anciens")
+    e.toucher("Récents")
+    e.toucher("Sur téléphone")
+    e.voir(titre="Journal de bord", bouton="Sur téléphone")
+    e.toucher("Retour")
+    e.voir(titre="Accueil")
 
 
 def main():

@@ -19,6 +19,7 @@ pub mod etat;
 pub mod fichiers;
 pub mod gcode;
 mod gsender;
+pub mod journal;
 pub mod maj;
 pub mod reglages;
 mod reveil;
@@ -54,6 +55,14 @@ impl Coeur {
     /// Une copie de l'état, à dessiner. La changer ne change rien dans le cœur.
     pub fn etat(&self) -> Etat {
         self.l.etat().clone()
+    }
+    /// Le journal de bord, la ligne la plus récente d'abord.
+    pub fn journal(&self) -> Vec<journal::Ligne> {
+        self.l.journal().lignes()
+    }
+    /// Ouvre la page du journal pour un téléphone, sur le port [`journal::PORT`] ; elle se ferme quand la valeur disparaît.
+    pub fn servir_journal(&self) -> Option<journal::Service> {
+        journal::Service::ouvrir(self.l.journal.clone())
     }
     /// « hôte:port » de gSender, s'il a répondu au moins une fois.
     pub fn adresse(&self) -> Option<String> {

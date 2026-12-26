@@ -17,16 +17,7 @@ impl App {
             t.texte(48.0, 240.0, 312.0, "Le Pi n’est pas connecté au réseau.", P::Demi, 24.0, 31.0, ENCRE);
             return;
         };
-        if let Ok(qr) = qrcodegen::QrCode::encode_text(&url, qrcodegen::QrCodeEcc::Medium) {
-            let n = qr.size();
-            let c = (312.0 / n as f32).floor();
-            let o = carte.center() - vec2(1.0, 1.0) * (c * n as f32 / 2.0);
-            for y in 0..n {
-                for x in (0..n).filter(|&x| qr.get_module(x, y)) {
-                    t.aplat(r(o.x.round() + x as f32 * c, o.y.round() + y as f32 * c, c, c), Color32::BLACK, 0);
-                }
-            }
-        }
+        dessiner_qr(t, &url, carte, 312.0);
         let mut y = 100.0;
         if self.p.camera.is_some() {
             for (i, (nom, v)) in [("gSender", false), ("Caméra", true)].into_iter().enumerate() {
@@ -62,6 +53,20 @@ impl App {
                 27.0,
                 ENCRE,
             );
+        }
+    }
+}
+
+/// Un QR code noir, centré dans `carte`, de `cote` points au plus.
+pub(super) fn dessiner_qr(t: &Toile, url: &str, carte: Rect, cote: f32) {
+    if let Ok(qr) = qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Medium) {
+        let n = qr.size();
+        let c = (cote / n as f32).floor();
+        let o = carte.center() - vec2(1.0, 1.0) * (c * n as f32 / 2.0);
+        for y in 0..n {
+            for x in (0..n).filter(|&x| qr.get_module(x, y)) {
+                t.aplat(r(o.x.round() + x as f32 * c, o.y.round() + y as f32 * c, c, c), Color32::BLACK, 0);
+            }
         }
     }
 }

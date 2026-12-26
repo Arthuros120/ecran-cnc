@@ -61,15 +61,18 @@ impl App {
             self.garder_parametres();
         }
         t.aplat(r(24.0, 384.0, 752.0, 76.0), BLANC, 11);
-        t.ligne(24.0, 345.0, GAUCHE, "Limites de la CNC", P::Demi, 23.0, ENCRE, 250.0);
+        t.ligne(24.0, 345.0, GAUCHE, "CNC", P::Demi, 23.0, ENCRE, 250.0);
         if t.bouton(
             "Limites",
-            r(284.0, 320.0, 492.0, 50.0),
-            "Mesurer les courses X, Y et Z",
+            r(284.0, 320.0, 242.0, 50.0),
+            "Mesurer les limites",
             style(BLEU, BLANC, 22.0),
             e.port.is_some() && !e.usine(),
         ) {
             self.page = Page::Limites;
+        }
+        if t.bouton("Journal", r(534.0, 320.0, 242.0, 50.0), "Journal de bord", style(BLEU, BLANC, 22.0), true) {
+            (self.page, self.page_journal, self.journal_tel) = (Page::Journal, 0, false);
         }
         let (texte, bouton) = match self.maj.suivi() {
             Suivi::Inconnu => ("Pas encore cherché de mise à jour.".into(), Some("Chercher")),
