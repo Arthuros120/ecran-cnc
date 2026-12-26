@@ -115,8 +115,9 @@ class Ecran:
 
 def parcours(e):
     e.voir(titre="Accueil", bouton="Préparer")
-    b = e.boutons()
-    assert b["Fraise en haut"] is False and b["Aller au zéro"] is False, "les trajets doivent attendre le Home"
+    # les trajets attendent le Home
+    e.voir(bouton="Fraise en haut", actif=False)
+    e.voir(bouton="Aller au zéro", actif=False)
 
     # --- préparation guidée ---
     e.toucher("Préparer")
@@ -163,8 +164,7 @@ def parcours(e):
     e.toucher("Arrêter", 1000)
     # après un arrêt, tout est à refaire depuis le Home
     e.voir(titre="Accueil", bouton="Préparer", delai=30)
-    b = e.boutons()
-    assert b["Fraise en haut"] is False, "après un arrêt, le Home est à refaire"
+    e.voir(bouton="Fraise en haut", actif=False)
 
     # --- usinage jusqu'au bout ---
     e.toucher("Préparer")

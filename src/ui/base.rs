@@ -118,6 +118,7 @@ impl Toile<'_> {
     }
 
     /// Une ligne, placée par son point d'ancrage. Trop longue, elle est coupée par « … » à `max`.
+    #[allow(clippy::too_many_arguments)]
     pub fn ligne(&self, x: f32, y: f32, a: Align2, t: &str, p: P, taille: f32, c: Color32, max: f32) -> f32 {
         let mut j = egui::text::LayoutJob::simple(t.into(), police(p, taille), c, max);
         j.wrap.max_rows = 1;
@@ -241,6 +242,7 @@ impl Toile<'_> {
         }
         declenche
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn tenir(&mut self, id: &str, q: Rect, t: &str, aide: &str, s: Style, duree: f64, actif: bool) -> bool {
         let oui = self.appui_long(id, q, s, duree, actif);
         self.libelle(q, t, Some(aide), s);

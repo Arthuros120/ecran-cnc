@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{client::client_with_config, Message, WebSocket};
 
+/// Un fichier déjà lu : son empreinte et son contenu.
+type Lu = (u64, Arc<crate::gcode::Fichier>);
+
 #[derive(Clone)]
 pub struct Liaison {
     etat: Arc<Mutex<Etat>>,
@@ -22,7 +25,7 @@ pub struct Liaison {
     vers: Sender<String>,
     reveil: Reveil,
     /// Le dernier fichier choisi à l'écran : gSender le renvoie juste après, inutile de le relire.
-    montre: Arc<Mutex<Option<(u64, Arc<crate::gcode::Fichier>)>>>,
+    montre: Arc<Mutex<Option<Lu>>>,
     /// Vrai sans gSender : une machine simulée répond à sa place.
     simulee: bool,
 }
