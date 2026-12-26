@@ -182,6 +182,27 @@ pub fn fr(n: f64, d: usize) -> String {
     s.replace('.', ",").replace('-', "\u{2212}")
 }
 
+/// Un fichier G-code reçu de gSender, lu et prêt à entrer dans l'état.
+#[derive(Default)]
+pub struct Lecture {
+    empreinte: u64,
+    contenu: Arc<Fichier>,
+    vide: bool,
+}
+impl Lecture {
+    /// Lit le fichier porté par un message « file:load » ou « file:fetch » ; rien pour les autres messages.
+    /// `connus` : des contenus déjà lus, avec leur empreinte, pour ne pas relire le même fichier.
+    pub fn faire(nom: &str, a: &[Value], connus: &[(u64, Arc<Fichier>)]) -> Option<Lecture> {
+        if !matches!(nom, "file:load" | "file:fetch") {
+            return None;
+        }
+        let g = a.first()?.as_str()?;
+        let empreinte = gcode::empreinte(g);
+        let contenu = connus.iter().find(|c| c.0 == empreinte && c.1.id != 0).map(|c| c.1.clone());
+        Some(Lecture { empreinte, contenu: contenu.unwrap_or_else(|| Arc::new(gcode::lire(g))), vide: g.is_empty() })
+    }
+}
+
 /// Commandes à envoyer à gSender après un message : nom puis arguments.
 pub type Commandes = Vec<Value>;
 
@@ -242,13 +263,13 @@ impl Etat {
         self.flux != Flux::Idle
     }
 
-    fn charger(&mut self, gcode: Option<&str>, nom: Option<String>) {
-        let nom = gcode.filter(|g| !g.is_empty()).and(nom.or(Some("Sans nom".into())));
-        let empreinte = gcode.map(gcode::empreinte).unwrap_or_default();
+    fn charger(&mut self, lecture: Option<Lecture>, nom: Option<String>) {
+        let nom = lecture.as_ref().filter(|l| !l.vide).and(nom.or(Some("Sans nom".into())));
+        let Lecture { empreinte, contenu, .. } = lecture.unwrap_or_default();
         // un fichier refait sous le même nom compte aussi comme neuf
         let neuf = nom != self.fichier || empreinte != self.empreinte;
         self.empreinte = empreinte;
-        self.contenu = Arc::new(gcode.map(gcode::lire).unwrap_or_default());
+        self.contenu = contenu;
         self.fichier = nom;
         if neuf && !self.usine() {
             // autre fichier = autre fraise, on repalpe
@@ -258,6 +279,12 @@ impl Etat {
     }
 
     pub fn evenement(&mut self, nom: &str, a: &[Value]) -> Commandes {
+        let lecture = Lecture::faire(nom, a, &[]);
+        self.evenement_lu(nom, a, lecture)
+    }
+    /// Comme `evenement`, avec le fichier déjà lu par `Lecture::faire` : lire un gros fichier prend du temps,
+    /// et ne doit pas se faire pendant que l'état est verrouillé (l'écran et le bouton Stop l'attendraient).
+    pub fn evenement_lu(&mut self, nom: &str, a: &[Value], lecture: Option<Lecture>) -> Commandes {
         let rien = Value::Null;
         let arg = |i: usize| a.get(i).unwrap_or(&rien);
         let mut envoyer = Vec::new();
@@ -267,8 +294,8 @@ impl Etat {
                 self.peripheriques = Some([l(0, true), l(1, false)].concat());
             }
             "serialport:close" => self.oublier_machine(),
-            "file:fetch" => self.charger(arg(0).as_str(), texte(&arg(1)["name"])),
-            "file:load" if arg(3) != "SECONDARY" => self.charger(arg(0).as_str(), texte(arg(2))),
+            "file:fetch" => self.charger(lecture, texte(&arg(1)["name"])),
+            "file:load" if arg(3) != "SECONDARY" => self.charger(lecture, texte(arg(2))),
             "file:unload" => self.charger(None, None),
             "controller:settings" => {
                 let s = &arg(1)["settings"];
@@ -610,6 +637,25 @@ mod essais {
         e.trajet = true;
         e.evenement("error", &[json!({"type": "ERROR", "code": 15})]);
         assert!(!e.trajet);
+    }
+    #[test]
+    fn fichier_deja_lu() {
+        let mut e = pret();
+        let (texte, avant) = ("G90\nG0 X0 Y0 Z5\nG1 Z-2.5", e.contenu.clone());
+        // le même texte, déjà lu : pas de seconde lecture
+        let l = Lecture::faire("file:load", &[json!(texte)], &[(e.empreinte, avant.clone())]);
+        e.evenement_lu("file:load", &[json!(texte), json!(3), json!("a.nc")], l);
+        assert!(Arc::ptr_eq(&e.contenu, &avant) && e.fait == 6);
+        // un autre texte : lu, et la préparation recule
+        e.evenement("file:load", &[json!("G90\nG0 X0 Y0 Z5\nG1 Z-1"), json!(3), json!("a.nc")]);
+        assert!(!Arc::ptr_eq(&e.contenu, &avant) && e.contenu.zmin == Some(-1.0) && e.fait == 3);
+        assert!(Lecture::faire("controller:state", &[json!("G0 X1")], &[]).is_none());
+        // fichier vide ou retiré : plus de fichier
+        e.evenement("file:load", &[json!(""), json!(0), json!("vide.nc")]);
+        assert!(e.fichier.is_none());
+        e.evenement("file:load", &[json!("G0 X1 Y1 Z1"), json!(1), json!("b.nc")]);
+        e.evenement("file:unload", &[]);
+        assert!(e.fichier.is_none() && e.contenu.trajet.is_empty());
     }
     #[test]
     fn etats_inconnus() {

@@ -3,7 +3,7 @@
 //! Il demande à gSender de l'ouvrir seulement quand on touche la CNC dans la liste, et qu'aucune n'est connectée.
 //! Il charge un fichier seulement quand on le choisit à l'écran, machine au repos, et ne le démarre jamais avec.
 
-use crate::etat::{CALE, DESCENTE, Etat, Flux, HORS_COURSE, Machine, Palpage};
+use crate::etat::{Lecture, CALE, DESCENTE, Etat, Flux, HORS_COURSE, Machine, Palpage};
 use crate::fichiers::Apercu;
 use crate::reveil::Reveil;
 use serde_json::{json, Value};
@@ -21,6 +21,8 @@ pub struct Liaison {
     adresse: Arc<Mutex<Option<String>>>,
     vers: Sender<String>,
     reveil: Reveil,
+    /// Le dernier fichier choisi à l'écran : gSender le renvoie juste après, inutile de le relire.
+    montre: Arc<Mutex<Option<(u64, Arc<crate::gcode::Fichier>)>>>,
     /// Vrai sans gSender : une machine simulée répond à sa place.
     simulee: bool,
 }
@@ -43,7 +45,7 @@ pub fn ip_locale() -> Option<IpAddr> {
 impl Liaison {
     pub fn ouvrir(fixe: Option<String>, reveil: Reveil) -> Self {
         let (vers, file) = channel();
-        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil, simulee: false };
+        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil, montre: Default::default(), simulee: false };
         let sortie: Arc<Mutex<Option<WebSocket<TcpStream>>>> = Default::default();
         let (a, s) = (l.clone(), sortie.clone());
         thread::spawn(move || a.boucle(fixe, s));
@@ -70,7 +72,7 @@ impl Liaison {
     /// Sans gSender : `machine` reçoit ce que l'écran envoie et répond à sa place.
     pub fn simuler(reveil: Reveil, machine: impl FnOnce(Prise) + Send + 'static) -> Self {
         let (vers, file) = channel();
-        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil, simulee: true };
+        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil, montre: Default::default(), simulee: true };
         let prise = Prise { l: l.clone(), file };
         thread::spawn(move || machine(prise));
         l
@@ -148,7 +150,15 @@ impl Liaison {
                 self.connexion_finie(r);
             } else if let Some(Ok(Value::Array(v))) = t.strip_prefix("42").map(serde_json::from_str) {
                 let Some(nom) = v.first().and_then(Value::as_str) else { continue };
-                let commandes = self.etat().evenement(nom, &v[1..]);
+                // le fichier se lit avant de prendre le verrou ; celui qu'on vient de montrer n'est pas relu
+                let connus = {
+                    let e = self.etat();
+                    let mut c = vec![(e.empreinte, e.contenu.clone())];
+                    c.extend(self.montre.lock().unwrap().clone());
+                    c
+                };
+                let lecture = Lecture::faire(nom, &v[1..], &connus);
+                let commandes = self.etat().evenement_lu(nom, &v[1..], lecture);
                 for c in commandes {
                     self.cmd(c);
                 }
@@ -451,6 +461,7 @@ impl Liaison {
                 e.port.clone().unwrap_or_default()
             };
             let nom = nom_envoye(&a.entree.nom);
+            *l.montre.lock().unwrap() = Some((a.empreinte, a.contenu.clone()));
             let ok = match l.adresse() {
                 Some(adr) => envoyer_fichier(&adr, &port, &nom, &a.octets),
                 // pas de gSender : la machine simulée reçoit le fichier, et répond par « file:load »
@@ -540,7 +551,9 @@ impl Prise {
     }
     /// Joue un événement comme gSender l'enverrait, puis envoie au port les commandes que l'état demande en retour.
     pub fn emettre(&self, nom: &str, arguments: &[Value]) {
-        let commandes = self.l.etat().evenement(nom, arguments);
+        let connus: Vec<_> = self.l.montre.lock().unwrap().clone().into_iter().collect();
+        let lecture = Lecture::faire(nom, arguments, &connus);
+        let commandes = self.l.etat().evenement_lu(nom, arguments, lecture);
         for c in commandes {
             self.l.cmd(c);
         }
