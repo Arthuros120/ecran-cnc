@@ -109,6 +109,7 @@ fn alarme(code: &str) -> &'static str {
         "6" | "7" => "Le Home a été interrompu.",
         "8" => "Le Home a échoué : une fin de course reste appuyée.",
         "9" => "Le Home a échoué : une fin de course n’a pas été trouvée.",
+        "Homing" => "La carte a redémarré pendant l’usinage : il est arrêté.",
         _ => "La machine est bloquée.",
     }
 }
@@ -204,7 +205,9 @@ impl App {
             }
             self.faire(Commande::AbandonnerCalibrage);
         }
-        if e.alarme.as_deref().is_some_and(|a| a != "Homing") && e.home_en_cours.is_none() {
+        // « Homing » est l'état normal d'une carte qui vient de s'allumer, sauf en plein usinage :
+        // c'est alors qu'elle a redémarré (arrêt d'urgence, coupure), et l'usinage est perdu.
+        if e.alarme.as_deref().is_some_and(|a| a != "Homing" || e.usine()) && e.home_en_cours.is_none() {
             return self.vue_alarme(t, e);
         }
         if e.usine() {

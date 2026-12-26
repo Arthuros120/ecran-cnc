@@ -9,7 +9,7 @@ Ces essais tournent à chaque pull request.
 | Règle | Essai |
 | --- | --- |
 | Rien ne part si aucune CNC n'est connectée | `sans_cnc_connectee_rien_ne_part` |
-| Démarrer : seulement Home fait, toutes les étapes validées, fichier chargé, profondeur dans la course Z | `demarrer_seulement_quand_tout_est_pret` |
+| Démarrer : seulement Home fait, toutes les étapes validées, fichier chargé, profondeur dans la course Z, largeur dans la course X et Y | `demarrer_seulement_quand_tout_est_pret` |
 | Pendant un usinage : aucun déplacement, Home, palpage, zéro ni chargement de fichier | `rien_ne_bouge_pendant_un_usinage`, `un_fichier_ne_se_charge_pas_machine_occupee` |
 | Fraise en haut, aller au zéro, contour : seulement après le Home | `trajets_seulement_apres_le_home` |
 | Palper : seulement après un contact essayé au doigt | `palper_demande_un_contact_essaye` |
@@ -18,6 +18,7 @@ Ces essais tournent à chaque pull request.
 | Stop freine d'abord jusqu'à l'arrêt, puis coupe : la position est gardée | `arreter_freine_avant_de_couper` |
 | Pause seulement en usinage, reprise seulement en pause | `pause_et_reprise_a_leur_moment` |
 | Home seulement au repos ou depuis une alarme | `home_depuis_le_repos_ou_une_alarme` |
+| Après une alarme en plein usinage, l'envoi du fichier est arrêté avant le Home : rien ne repart tout seul | `home_depuis_le_repos_ou_une_alarme`, `arret_d_urgence_en_plein_usinage` (jumeau) |
 
 ## Dans l'interface
 

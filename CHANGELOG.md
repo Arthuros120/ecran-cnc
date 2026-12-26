@@ -5,6 +5,15 @@
 - **Jumeau numérique** (`ecran-cnc --jumeau`) : une fausse CNC complète pour essayer l'écran sans la machine,
   avec une fenêtre 3D où la pièce se creuse. Voir [docs/JUMEAU.md](docs/JUMEAU.md).
 
+## 2.4.1
+
+- **Corrigé, arrêt d'urgence pendant un usinage** : si la carte redémarre en plein usinage, l'écran restait sur
+  « Usinage en cours ». Il montre maintenant l'alarme. « Refaire le Home » arrête d'abord l'envoi du fichier dans gSender,
+  qui sinon pouvait le reprendre au milieu après le Home. Le défaut existait depuis la 2.0.
+- **Corrigé** : dans le journal, la durée d'un usinage terminé était comptée mille fois trop grande.
+- **Démarrer est refusé si le fichier est plus large que la course** X ou Y, compté depuis le zéro de la pièce
+  (« Fichier trop large »), comme il l'était déjà pour un fichier trop profond.
+
 ## 2.4.0
 
 - **Journal de bord** (Paramètres > Journal de bord) : l'écran note, avec la date et l'heure, les connexions et coupures

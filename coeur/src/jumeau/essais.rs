@@ -319,3 +319,27 @@ fn memoire_de_la_carte() {
     assert_eq!(Jumeau::neuf(Some(d.clone())).memoire().reglages[&132], 70.5);
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn arret_d_urgence_en_plein_usinage() {
+    let mut b = Banc::prete();
+    b.preparer();
+    b.charger("plaque-exemple.nc");
+    b.p.cmd(json!(["gcode:start"]));
+    assert!(b.attendre(60.0, |b| b.p.e.flux == Flux::Running && b.p.e.mach == Machine::Run));
+    b.passer(5.0);
+    // le bouton coupe l'alimentation : la carte se tait, puis redémarre quand on le relâche
+    b.j.monde.urgence = true;
+    b.passer(3.0);
+    b.j.monde.urgence = false;
+    assert!(b.attendre(10.0, |b| b.p.e.alarme.is_some()), "{:?}", b.p.e.mach);
+    // comme le vrai gSender 1.6.6, la passerelle garde le fichier « en cours » : c'est à l'écran de montrer l'alarme
+    assert!(b.p.e.usine() && b.p.e.alarme.as_deref() == Some("Homing"));
+    // « Refaire le Home » passe par un reset, qui arrête l'envoi ; rien ne repart tout seul ensuite
+    b.p.cmd(json!(["reset"]));
+    assert!(b.attendre(5.0, |b| !b.p.e.usine()));
+    b.p.cmd(json!(["homing"]));
+    assert!(b.attendre(90.0, |b| b.p.e.home));
+    b.passer(5.0);
+    assert!(b.p.e.mach == Machine::Idle && b.p.e.flux == Flux::Idle);
+}
