@@ -4,6 +4,7 @@ mod base;
 pub mod bouton;
 mod enseigne;
 mod essai;
+mod jumeau;
 mod limites;
 mod vues;
 
@@ -12,6 +13,7 @@ use base::*;
 use ecran_cnc_coeur::configs::{self, Config, Version};
 use ecran_cnc_coeur::etat::{Etat, Reglages};
 use ecran_cnc_coeur::fichiers::Explorateur;
+use ecran_cnc_coeur::jumeau::Partage;
 use ecran_cnc_coeur::maj::{Maj, Suivi, REDEMARRER};
 use ecran_cnc_coeur::reglages::Parametres;
 use ecran_cnc_coeur::{Coeur, Commande, Reveil};
@@ -69,12 +71,14 @@ pub struct App {
     kiosque: bool,
     avant_usinage: bool,
     enseigne: Option<enseigne::Enseigne>,
+    /// La fenêtre de la fausse CNC, avec `--jumeau`.
+    jumeau: Option<jumeau::Fenetre>,
 }
 
 const CHERCHER_MAJ: Duration = Duration::from_secs(6 * 3600);
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext, demo: bool, kiosque: bool) -> Self {
+    pub fn new(cc: &eframe::CreationContext, demo: bool, kiosque: bool, jumeau: Option<Partage>) -> Self {
         let ctx = &cc.egui_ctx;
         installer_polices(ctx);
         ctx.set_theme(egui::Theme::Light);
@@ -87,14 +91,25 @@ impl App {
                 move |delai| if delai.is_zero() { ctx.request_repaint() } else { ctx.request_repaint_after(delai) },
             )
         };
-        let atelier =
-            cc.gl.clone().and_then(|gl| Atelier::new(gl).map_err(|e| eprintln!("3D indisponible : {e}")).ok());
+        let nouvel_atelier =
+            || cc.gl.clone().and_then(|gl| Atelier::new(gl).map_err(|e| eprintln!("3D indisponible : {e}")).ok());
+        let coeur = match &jumeau {
+            // ni réseau ni port série : le cœur ne parle qu'à la fausse machine
+            Some(j) => {
+                let j = j.clone();
+                Coeur::simule(reveil.clone(), move |prise| ecran_cnc_coeur::jumeau::tourner(j, prise))
+            }
+            None if demo => Coeur::demo(reveil.clone()),
+            None => Coeur::ouvrir(p.gsender.clone(), reveil.clone()),
+        };
         App {
-            coeur: if demo { Coeur::demo(reveil.clone()) } else { Coeur::ouvrir(p.gsender.clone(), reveil.clone()) },
+            coeur,
+            // sa propre copie de la 3D : les deux fenêtres ne montrent pas la même scène
+            jumeau: jumeau.map(|j| jumeau::Fenetre::neuve(j, nouvel_atelier())),
             p,
             maj: Maj::new(reveil.clone()),
             reveil,
-            atelier,
+            atelier: nouvel_atelier(),
             page: Page::Accueil,
             retour: Page::Accueil,
             configs: VueConfigs::default(),
@@ -205,6 +220,10 @@ impl App {
 
     /// Jamais pendant un usinage, une préparation ou un mouvement.
     fn gerer_maj(&mut self, ctx: &egui::Context, e: &Etat) {
+        // le jumeau est un outil d'essai : il ne se remplace pas tout seul
+        if self.jumeau.is_some() {
+            return;
+        }
         if !self.confirme {
             if self.debut.elapsed() > Duration::from_secs(15) {
                 ecran_cnc_coeur::maj::confirmer();
@@ -276,6 +295,9 @@ impl eframe::App for App {
             self.avis(&t, &e);
             // l'heure change même quand rien ne bouge
             ctx.request_repaint_after(Duration::from_secs(5));
+        }
+        if let Some(j) = &mut self.jumeau {
+            j.montrer(&ctx, f);
         }
     }
 }

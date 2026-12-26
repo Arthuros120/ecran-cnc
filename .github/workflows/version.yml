@@ -46,6 +46,26 @@ jobs:
           name: parcours
           path: parcours.txt
 
+  # Le jumeau numérique s'essaie sur un Mac : vérifier que l'écran s'y compile, et garder le programme.
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test --release --locked -p ecran-cnc-coeur jumeau
+      - run: cargo build --release --locked
+      - run: cp target/release/ecran-cnc ecran-cnc-macos-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecran-cnc-macos-arm64
+          path: ecran-cnc-macos-arm64
+
   pi:
     runs-on: ubuntu-22.04-arm   # même processeur que le Pi, et une glibc plus ancienne que la sienne
     permissions:

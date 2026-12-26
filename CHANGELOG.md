@@ -1,5 +1,10 @@
 # Journal des versions
 
+## À venir
+
+- **Jumeau numérique** (`ecran-cnc --jumeau`) : une fausse CNC complète pour essayer l'écran sans la machine,
+  avec une fenêtre 3D où la pièce se creuse. Voir [docs/JUMEAU.md](docs/JUMEAU.md).
+
 ## 2.4.0
 
 - **Journal de bord** (Paramètres > Journal de bord) : l'écran note, avec la date et l'heure, les connexions et coupures

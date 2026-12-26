@@ -30,6 +30,7 @@ mais seulement pour le confort.
 | `etat.rs` | `Etat` : ce que l'écran sait de la machine. Aucun réseau, tout se teste. États typés `Machine` et `Flux` |
 | `gsender.rs` | liaison socket.io avec gSender, actions longues, `Prise` pour brancher une machine simulée |
 | `demo.rs` | la CNC de démonstration (`--demo`), écrite sur `Prise` |
+| `jumeau/` | le jumeau numérique (`--jumeau`) : fausse carte GRBL, monde physique, faux gSender. Voir [JUMEAU.md](JUMEAU.md) |
 | `gcode.rs` | lecture d'un G-code : tracé, dimensions, profondeur, contour |
 | `fichiers.rs` | recherche des G-code sur le Pi, aperçu lu à part |
 | `calibrage.rs` | mesure des limites `$130`, `$131`, `$132` |
@@ -65,7 +66,7 @@ Il écoute surtout `controller:state`, `controller:settings`, `sender:status`, `
 - `prise.emettre(nom, &[valeurs])` répond par un événement, comme gSender le ferait ;
 - un fichier chargé sur l'écran arrive par la trame `ecran:fichier`.
 
-La démonstration et les essais de `tests/commandes.rs` passent par là. Un jumeau numérique s'y branche de la même façon.
+La démonstration et les essais de `tests/commandes.rs` passent par là. Le jumeau numérique (`jumeau::tourner`) s'y branche de la même façon.
 
 ## L'interface (`src/`, paquet `ecran-cnc`)
 

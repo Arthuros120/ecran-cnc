@@ -14,6 +14,7 @@ use glam::{Mat4, Quat, Vec3};
 pub use scenes::Clip;
 use scenes::{Motif, Scene};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const OMBRE: i32 = 1536;
 
@@ -91,6 +92,42 @@ struct Cible {
 /// Ce qui est dessiné dans une cible : inutile de le refaire tant que rien ne change.
 type Cle = (u8, Clip, u32, [i32; 4], u64);
 
+/// La pièce du jumeau : sa hauteur restante, case par case.
+pub struct PieceVue<'a> {
+    /// Change quand la matière change.
+    pub version: u64,
+    /// Coin avant gauche, en mm depuis le Home.
+    pub coin: [f32; 2],
+    pub case: f32,
+    pub nx: usize,
+    pub ny: usize,
+    pub hauteurs: &'a [f32],
+}
+/// Ce que montre la grande vue du jumeau numérique.
+pub struct VueJumeau<'a> {
+    /// Vraie position des axes, en mm depuis le Home.
+    pub q: [f32; 3],
+    /// Tour de la vue, hauteur de l'œil (en radians) et distance.
+    pub angle: f32,
+    pub pente: f32,
+    pub recul: f32,
+    /// Regarder la fraise plutôt que le milieu de la machine.
+    pub sur_la_fraise: bool,
+    pub cale: Option<f32>,
+    pub pince: bool,
+    pub tour: f32,
+    pub piece: Option<PieceVue<'a>>,
+}
+struct PieceGl {
+    vao: glow::VertexArray,
+    vbo: glow::Buffer,
+    indices: i32,
+    forme: (usize, usize),
+    /// Version et coin envoyés au processeur graphique.
+    vu: (u64, [f32; 2]),
+    quand: Instant,
+}
+
 /// Une vue 3D prête à afficher : sa texture, et sa taille.
 pub struct Atelier {
     gl: Arc<glow::Context>,
@@ -101,6 +138,7 @@ pub struct Atelier {
     fbo_ombre: glow::Framebuffer,
     scene: Option<(Clip, Scene, Tampon)>,
     trajet: Option<Trajet>,
+    piece: Option<PieceGl>,
     /// Une par taille utilisée à l'écran (trois ou quatre), gardées jusqu'à la fin.
     cibles: Vec<Cible>,
 }
@@ -169,6 +207,7 @@ impl Atelier {
                 fbo_ombre,
                 scene: None,
                 trajet: None,
+                piece: None,
                 cibles: vec![],
             })
         }
@@ -201,7 +240,50 @@ impl Atelier {
             return self.cibles[c].egui;
         }
         self.cibles[c].dessin = Some(cle);
+        self.rendre(c, clip, taille, false, |s, format| {
+            if clip == Clip::Machine {
+                s.placer(machine);
+            }
+            s.animer(k);
+            camera(s, angle, format)
+        })
+    }
+
+    /// La machine du jumeau, à sa vraie position, avec sa pièce telle qu'elle est usinée.
+    pub fn jumeau(&mut self, f: &mut Frame, v: &VueJumeau, taille: [i32; 2]) -> TextureId {
+        let c = self.preparer(f, taille);
+        self.cibles[c].dessin = None;
+        if let Some(p) = &v.piece {
+            unsafe { self.envoyer_piece(p) };
+        }
+        self.rendre(c, Clip::Jumeau, taille, v.piece.is_some(), |s, format| {
+            s.placer_jumeau(v.q, v.cale, v.pince, v.tour);
+            let vise = if v.sur_la_fraise {
+                Vec3::new(modele::COURSES[0][0] + v.q[0], modele::BOUT + v.q[2] - 20.0, modele::AXE)
+            } else {
+                s.vise
+            };
+            let oeil =
+                vise + v.recul * Vec3::new(v.pente.cos() * v.angle.sin(), v.pente.sin(), v.pente.cos() * v.angle.cos());
+            (
+                oeil,
+                proj::perspective(26f32.to_radians() / format.min(1.0), format, 20.0, 6000.0)
+                    * look_at_mat4(oeil, vise, Vec3::Y),
+            )
+        })
+    }
+
+    /// Met la scène en place avec `regler`, qui rend aussi l'œil et la projection, puis la dessine dans la cible `c`.
+    fn rendre(
+        &mut self,
+        c: usize,
+        clip: Clip,
+        taille: [i32; 2],
+        avec_piece: bool,
+        regler: impl FnOnce(&mut Scene, f32) -> (Vec3, Mat4),
+    ) -> TextureId {
         let gl = self.gl.clone();
+        let format = taille[0] as f32 / taille[1] as f32;
         unsafe {
             if self.scene.as_ref().is_none_or(|s| s.0 != clip) {
                 if let Some((_, _, t)) = self.scene.take() {
@@ -212,10 +294,8 @@ impl Atelier {
                 self.scene = Some((clip, s, t));
             }
             let (_, s, tampon) = self.scene.as_mut().unwrap();
-            if clip == Clip::Machine {
-                s.placer(machine);
-            }
-            s.animer(k);
+            let (oeil, vue) = regler(s, format);
+            let piece = self.piece.as_ref().filter(|_| avec_piece).map(|p| (p.vao, p.indices, s.repere_table()));
             let monde: Vec<Option<Mat4>> = s.objets.iter().map(|o| s.monde(o.noeud)).collect();
             let e = s.etendue;
             let soleil = proj::orthographic(-e, e, -e, e, 1.0, e * 6.0)
@@ -241,13 +321,17 @@ impl Atelier {
                 mat(&gl, self.prog_ombre, "monde", w);
                 dessiner(&gl, tampon.morceaux[o.forme]);
             }
+            if let Some((vao, n, table)) = &piece {
+                mat(&gl, self.prog_ombre, "monde", table);
+                gl.bind_vertex_array(Some(*vao));
+                dessiner(&gl, (0, *n));
+                gl.bind_vertex_array(Some(tampon.vao));
+            }
             gl.disable(glow::POLYGON_OFFSET_FILL);
 
             // 2. l'image
             let c = &self.cibles[c];
             debut(&gl, c);
-            let format = taille[0] as f32 / taille[1] as f32;
-            let (oeil, vue) = camera(s, angle, format);
             gl.use_program(Some(self.prog));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.carte));
@@ -266,10 +350,122 @@ impl Atelier {
                 gl.uniform_1_i32(motif.as_ref(), o.matiere.motif as i32);
                 dessiner(&gl, tampon.morceaux[o.forme]);
             }
+            if let Some((vao, n, table)) = &piece {
+                let bois = scenes::BOIS;
+                mat(&gl, self.prog, "monde", table);
+                gl.uniform_3_f32_slice(couleur.as_ref(), &bois.couleur);
+                gl.uniform_2_f32(mr.as_ref(), bois.metal, bois.rugueux);
+                gl.uniform_1_i32(motif.as_ref(), bois.motif as i32);
+                gl.bind_vertex_array(Some(*vao));
+                dessiner(&gl, (0, *n));
+            }
             gl.bind_texture(glow::TEXTURE_2D, None);
             fin(&gl, c);
             c.egui
         }
+    }
+
+    /// Envoie la pièce au processeur graphique : une nappe de points, un par coin de case, et ses quatre flancs.
+    /// Pendant un usinage la matière change sans cesse : au plus douze envois par seconde.
+    unsafe fn envoyer_piece(&mut self, p: &PieceVue) {
+        let gl = self.gl.clone();
+        let (nx, ny) = (p.nx, p.ny);
+        if let Some(g) = &self.piece {
+            if g.forme == (nx, ny) && (g.vu == (p.version, p.coin) || g.quand.elapsed() < Duration::from_millis(80)) {
+                return;
+            }
+        }
+        if self.piece.as_ref().is_some_and(|g| g.forme != (nx, ny)) {
+            let g = self.piece.take().unwrap();
+            gl.delete_vertex_array(g.vao);
+            gl.delete_buffer(g.vbo);
+        }
+        // un point prend la hauteur de la case la plus basse qui le touche : les bords d'une passe restent nets
+        let h = |i: usize, j: usize| {
+            let (i0, j0) = (i.saturating_sub(1), j.saturating_sub(1));
+            let (i1, j1) = (i.min(nx - 1), j.min(ny - 1));
+            p.hauteurs[j0 * nx + i0]
+                .min(p.hauteurs[j0 * nx + i1])
+                .min(p.hauteurs[j1 * nx + i0])
+                .min(p.hauteurs[j1 * nx + i1])
+        };
+        let [x0, z0] = scenes::sur_table(p.coin);
+        let lieu = |i: usize, j: usize, y: f32| [x0 + i as f32 * p.case, modele::PLATEAU + y, z0 - j as f32 * p.case];
+        let (lx, ly) = (nx + 1, ny + 1);
+        let mut v: Vec<f32> = Vec::with_capacity((lx * ly + 4 * (lx + ly)) * 6);
+        let hs: Vec<f32> = (0..ly).flat_map(|j| (0..lx).map(move |i| (i, j))).map(|(i, j)| h(i, j)).collect();
+        for j in 0..ly {
+            for i in 0..lx {
+                let a = |i: usize, j: usize| hs[j.min(ny) * lx + i.min(nx)];
+                let n = Vec3::new(
+                    a(i.saturating_sub(1), j) - a(i + 1, j),
+                    2.0 * p.case,
+                    a(i, j + 1) - a(i, j.saturating_sub(1)),
+                )
+                .normalize();
+                v.extend(lieu(i, j, hs[j * lx + i]));
+                v.extend(n.to_array());
+            }
+        }
+        // les flancs : un point en haut, un en bas, la normale vers l'extérieur
+        let mut bords: Vec<(usize, usize, [f32; 3])> = vec![];
+        bords.extend((0..lx).map(|i| (i, 0, [0.0, 0.0, 1.0])));
+        bords.extend((0..ly).map(|j| (nx, j, [1.0, 0.0, 0.0])));
+        bords.extend((0..lx).rev().map(|i| (i, ny, [0.0, 0.0, -1.0])));
+        bords.extend((0..ly).rev().map(|j| (0, j, [-1.0, 0.0, 0.0])));
+        for &(i, j, n) in &bords {
+            for y in [hs[j * lx + i], 0.0] {
+                v.extend(lieu(i, j, y));
+                v.extend(n);
+            }
+        }
+        if self.piece.is_none() {
+            let mut f: Vec<u32> = Vec::with_capacity(nx * ny * 6 + bords.len() * 6);
+            for j in 0..ny {
+                for i in 0..nx {
+                    let a = (j * lx + i) as u32;
+                    let (b, c, d) = (a + 1, a + lx as u32, a + lx as u32 + 1);
+                    f.extend([a, b, c, b, d, c]);
+                }
+            }
+            let base = (lx * ly) as u32;
+            for k in 0..bords.len() as u32 - 1 {
+                // pas de face entre deux flancs : les coins se suivent sans se relier
+                if bords[k as usize].2 != bords[k as usize + 1].2 {
+                    continue;
+                }
+                let a = base + 2 * k;
+                f.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+            }
+            let vao = gl.create_vertex_array().unwrap();
+            gl.bind_vertex_array(Some(vao));
+            let (vbo, ebo) = (gl.create_buffer().unwrap(), gl.create_buffer().unwrap());
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, octets(&v), glow::DYNAMIC_DRAW);
+            gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
+            gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, octets(&f), glow::STATIC_DRAW);
+            for i in 0..2 {
+                gl.enable_vertex_attrib_array(i);
+                gl.vertex_attrib_pointer_f32(i, 3, glow::FLOAT, false, 24, i as i32 * 12);
+            }
+            gl.bind_vertex_array(None);
+            gl.bind_buffer(glow::ARRAY_BUFFER, None);
+            gl.delete_buffer(ebo);
+            self.piece = Some(PieceGl {
+                vao,
+                vbo,
+                indices: f.len() as i32,
+                forme: (nx, ny),
+                vu: (p.version, p.coin),
+                quand: Instant::now(),
+            });
+            return;
+        }
+        let g = self.piece.as_mut().unwrap();
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(g.vbo));
+        gl.buffer_sub_data_u8_slice(glow::ARRAY_BUFFER, 0, octets(&v));
+        gl.bind_buffer(glow::ARRAY_BUFFER, None);
+        (g.vu, g.quand) = ((p.version, p.coin), Instant::now());
     }
 
     /// Le trajet du fichier : fait en clair, à faire en foncé, fraise en jaune.

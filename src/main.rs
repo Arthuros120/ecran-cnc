@@ -4,7 +4,9 @@
 mod trois_d;
 mod ui;
 
+use ecran_cnc_coeur::jumeau;
 use eframe::egui::ViewportBuilder;
+use std::sync::{Arc, Mutex};
 use ui::bouton::{Bouton, TAILLE, TITRE};
 
 fn main() {
@@ -13,10 +15,24 @@ fn main() {
     if a("--version") {
         return println!("{}", ecran_cnc_coeur::maj::VERSION);
     }
+    // Le jumeau numérique : une fausse CNC dans ce programme. Ses données vivent dans leur propre dossier, pour
+    // que rien de ce qui s'y passe (réglages provisoires, configurations) ne soit un jour rejoué sur la vraie.
+    let jumeau = a("--jumeau").then(|| {
+        let d = jumeau::dossier();
+        if let Err(e) = jumeau::preparer(&d) {
+            eprintln!("Le dossier du jumeau ({}) n’a pas pu être préparé : {e}", d.display());
+        }
+        std::env::set_var("PARAMETRES_ECRAN_CNC", jumeau::parametres(&d));
+        std::env::set_var("CONFIGS_CNC", jumeau::configurations(&d));
+        Arc::new(Mutex::new(jumeau::Jumeau::neuf(Some(d))))
+    });
+    let titre = if jumeau.is_some() { "Écran de la CNC (jumeau : fausse machine)" } else { "Écran de la CNC" };
     let mut v = ViewportBuilder::default()
         .with_app_id("ecran-cnc")
-        .with_title("Écran de la CNC")
-        .with_inner_size([800.0, 480.0]);
+        .with_title(titre)
+        .with_inner_size([800.0, 480.0])
+        // la fenêtre du jumeau partage l'échelle de celle-ci
+        .with_resizable(jumeau.is_none());
     if a("--kiosque") {
         v = v.with_fullscreen(true).with_decorations(false);
     }
@@ -39,7 +55,7 @@ fn main() {
     let r = eframe::run_native(
         "ecran-cnc",
         options,
-        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, a("--demo"), a("--kiosque"))))),
+        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, a("--demo"), a("--kiosque"), jumeau)))),
     );
     if let Err(e) = r {
         eprintln!("L’écran n’a pas pu s’ouvrir : {e}");

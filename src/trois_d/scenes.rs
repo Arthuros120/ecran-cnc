@@ -8,6 +8,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Clip {
     Machine,
+    /// La machine du jumeau numérique : avec la cale et la pince, posées ou non.
+    Jumeau,
     Home,
     Piece,
     Zero,
@@ -21,7 +23,7 @@ impl Clip {
     pub fn duree(self) -> f32 {
         match self {
             Clip::Home => 5.0,
-            Clip::Machine => 1.0,
+            Clip::Machine | Clip::Jumeau => 1.0,
             _ => 4.5,
         }
     }
@@ -35,7 +37,7 @@ impl Clip {
             Clip::Contact => 0.55,
             Clip::Palper => 0.45,
             Clip::Retirer => 0.3,
-            Clip::Machine => 0.0,
+            Clip::Machine | Clip::Jumeau => 0.0,
         }
     }
 }
@@ -70,7 +72,7 @@ use Motif::*;
 const NOIR: Matiere = m(0x262B31, 0.35, 0.42, Uni);
 const ALU: Matiere = m(0xC9CED3, 0.9, 0.34, Brosse);
 const ACIER: Matiere = m(0xE4E8EC, 1.0, 0.16, Uni);
-const BOIS: Matiere = m(0xC98F4E, 0.0, 0.7, Bois);
+pub const BOIS: Matiere = m(0xC98F4E, 0.0, 0.7, Bois);
 const JAUNE: Matiere = m(0xFFB81C, 0.2, 0.32, Uni);
 const ROUGE: Matiere = m(0xD8262F, 0.0, 0.35, Uni);
 const SOMBRE: Matiere = m(0x3A4148, 0.6, 0.4, Uni);
@@ -242,6 +244,29 @@ impl Scene {
         self.mettre(self.n.table, t(0.0, 0.0, a(y, p[1])));
         self.mettre(self.n.z, t(0.0, a(z, p[2]), 0.0));
     }
+    /// Le jumeau : `q` est la vraie position des axes, en mm depuis le Home (X à droite, Y au fond, Z en haut).
+    /// `cale` : hauteur de ce qui la porte au-dessus du plateau, si elle est posée. `tour` : angle de la broche.
+    pub fn placer_jumeau(&mut self, q: [f32; 3], cale: Option<f32>, pince: bool, tour: f32) {
+        let [x, y, z] = modele::COURSES;
+        self.mettre(self.n.x, t(x[0] + q[0], 0.0, 0.0));
+        self.mettre(self.n.table, t(0.0, 0.0, y[1] + q[1]));
+        self.mettre(self.n.z, t(0.0, z[1] + q[2], 0.0));
+        self.mettre(self.n.broche, t(0.0, 0.0, modele::AXE) * Mat4::from_rotation_y(tour));
+        let (c, p) = (self.n.autres[0], self.n.autres[1]);
+        self.voir(c, cale.is_some());
+        // sous la fraise, dans le repère du plateau ; la vraie cale fait 1,6 mm, le dessin 3
+        let [px, pz] = sur_table([q[0], q[1]]);
+        self.mettre(
+            c,
+            t(px, modele::PLATEAU + cale.unwrap_or(0.0), pz) * Mat4::from_scale(Vec3::new(1.0, 1.6 / 3.0, 1.0)),
+        );
+        self.voir(p, pince);
+        self.mettre(p, t(2.0, modele::ECROU - 9.0, modele::AXE));
+    }
+    /// Où se trouve le plateau, qui porte la pièce.
+    pub fn repere_table(&self) -> Mat4 {
+        self.monde(self.n.table).unwrap_or(Mat4::IDENTITY)
+    }
     fn pince(&mut self, p: Noeud, m: Mat4) -> Noeud {
         let g = self.groupe(p, m);
         for s in [-1.0, 1.0] {
@@ -285,6 +310,15 @@ impl Scene {
                     let b = s.fleche(80.0, 6.0, PLAT);
                     s.n.autres = vec![a, b];
                 }
+                s
+            }
+            Clip::Jumeau => {
+                let mut s = Scene::vide(clip, [655.0, 485.0, 930.0], [36.0, 134.0, -6.0], [420.0, 620.0, 420.0], 430.0);
+                s.machine();
+                let cale = s.cale();
+                s.noeuds[cale].parent = Some(s.n.table);
+                let pince = s.pince(s.n.z, Mat4::IDENTITY);
+                s.n.autres = vec![cale, pince];
                 s
             }
             Clip::Piece => {
@@ -370,7 +404,7 @@ impl Scene {
         let a = self.n.autres.clone();
         let b = self.n.broche;
         match self.clip {
-            Clip::Machine => {}
+            Clip::Machine | Clip::Jumeau => {}
             Clip::Home => {
                 let (z, x, r) = (lis(0.05, 0.35, k), lis(0.4, 0.75, k), 1.0 - lis(0.93, 1.0, k));
                 let px = 0.79 * (1.0 - x * r);
@@ -451,4 +485,9 @@ fn selon(axe: char) -> Mat4 {
         'z' => Mat4::from_rotation_x(FRAC_PI_2),
         _ => Mat4::IDENTITY,
     }
+}
+
+/// Le point du plateau qui se trouve sous la fraise quand la machine est en (x, y), en mm depuis le Home.
+pub fn sur_table(q: [f32; 2]) -> [f32; 2] {
+    [modele::COURSES[0][0] + q[0], modele::AXE - modele::COURSES[1][1] - q[1]]
 }
