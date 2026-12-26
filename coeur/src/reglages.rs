@@ -114,20 +114,20 @@ mod essais {
         a.ecrire_dans(&p).unwrap();
         assert_eq!(Parametres::lire_de(&p).veille, 30);
         // les réglages écrits à la main, même inconnus de cette version, survivent à un changement fait à l'écran
-        std::fs::write(&p, r#"{"contact": "Arthur", "camera": "http://pi:8889/cam", "futur": {"a": 1}, "veille": 2}"#)
+        std::fs::write(&p, r#"{"contact": "Marcel", "camera": "http://pi:8889/cam", "futur": {"a": 1}, "veille": 2}"#)
             .unwrap();
         let mut a = Parametres::lire_de(&p);
         a.anime = false;
         a.ecrire_dans(&p).unwrap();
         let b = Parametres::lire_de(&p);
-        assert!(b == a && b.contact.as_deref() == Some("Arthur") && b.veille == 2 && !b.anime);
+        assert!(b == a && b.contact.as_deref() == Some("Marcel") && b.veille == 2 && !b.anime);
         assert!(std::fs::read_to_string(&p).unwrap().contains("\"futur\""));
         // un fichier abîmé n'est pas écrasé : il est mis de côté
-        std::fs::write(&p, "{ \"contact\": \"Arthur\",").unwrap();
+        std::fs::write(&p, "{ \"contact\": \"Marcel\",").unwrap();
         let mut a = Parametres::lire_de(&p);
         a.veille = 0;
         a.ecrire_dans(&p).unwrap();
-        assert!(std::fs::read_to_string(p.with_extension("json.illisible")).unwrap().contains("Arthur"));
+        assert!(std::fs::read_to_string(p.with_extension("json.illisible")).unwrap().contains("Marcel"));
         assert_eq!(Parametres::lire_de(&p).veille, 0);
         std::fs::remove_dir_all(&d).unwrap();
     }
