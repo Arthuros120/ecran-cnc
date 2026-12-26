@@ -35,7 +35,9 @@ impl Fenetre {
 
     pub fn montrer(&mut self, ctx: &egui::Context, f: &mut eframe::Frame) {
         let fenetre = ViewportBuilder::default()
-            .with_title("Jumeau numérique : la fausse CNC")
+            .with_app_id(super::icone::APP_JUMEAU)
+            .with_title("Jumeau · la fausse CNC")
+            .with_icon(super::icone::jumeau())
             .with_inner_size(TAILLE)
             .with_resizable(false);
         ctx.show_viewport_immediate(ViewportId::from_hash_of("jumeau"), fenetre, |ui, _| {

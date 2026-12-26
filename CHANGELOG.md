@@ -13,6 +13,9 @@ Pour une autre machine que celle d'origine. Sans réglage, rien ne change.
   vitesses des déplacements et des trajets, marge des limites. Chaque valeur a des bornes ; hors bornes, la valeur
   par défaut est gardée. Voir [docs/REGLAGES.md](docs/REGLAGES.md).
 - `enseigne` : les deux lignes de l'écran de démarrage, ou rien. `depot` : dépôt des mises à jour d'une version dérivée.
+- **Le logo comme icône** de la fenêtre, dans la barre des tâches et dans le Dock. Sur un écran installé, il se pose
+  tout seul au prochain lancement. La fenêtre de la fausse CNC du jumeau a le même logo sur fond sombre, et les deux
+  fenêtres du jumeau commencent par « Jumeau · ».
 - **Installation en deux lignes** sur un Raspberry neuf : `installer.sh` télécharge la dernière version et trouve
   le petit écran tout seul. Voir [docs/INSTALLATION.md](docs/INSTALLATION.md).
 

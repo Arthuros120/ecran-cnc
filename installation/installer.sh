@@ -57,6 +57,6 @@ P
 # un seul écran à la fois : l'ancien est mis de côté, pas effacé
 A="$HOME/.config/autostart/ecran-cnc.desktop"
 [ -f "$A" ] && ! grep -q ecran-cnc-v2 "$A" && mv "$A" "$CIBLE/ancien-ecran-cnc.desktop"
-printf '[Desktop Entry]\nType=Application\nName=Écran CNC\nExec=%s/lancer.sh\n' "$CIBLE" > "$A"
+printf '[Desktop Entry]\nType=Application\nName=Écran CNC\nIcon=ecran-cnc\nExec=%s/lancer.sh\n' "$CIBLE" > "$A"
 labwc --reconfigure 2>/dev/null || true
 echo "Version $V installée. Lancer maintenant : setsid $CIBLE/lancer.sh &"

@@ -8,6 +8,7 @@ use ecran_cnc_coeur::jumeau;
 use eframe::egui::ViewportBuilder;
 use std::sync::{Arc, Mutex};
 use ui::bouton::{Bouton, TAILLE, TITRE};
+use ui::icone;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -26,10 +27,13 @@ fn main() {
         std::env::set_var("CONFIGS_CNC", jumeau::configurations(&d));
         Arc::new(Mutex::new(jumeau::Jumeau::neuf(Some(d))))
     });
-    let titre = if jumeau.is_some() { "Écran de la CNC (jumeau : fausse machine)" } else { "Écran de la CNC" };
+    let titre = if jumeau.is_some() { "Jumeau · l’écran" } else { "Écran CNC" };
+    // le Dock d'un Mac n'a qu'une icône par programme : en jumeau, c'est celle du jumeau
+    let icone = if jumeau.is_some() && cfg!(target_os = "macos") { icone::jumeau() } else { icone::ecran() };
     let mut v = ViewportBuilder::default()
-        .with_app_id("ecran-cnc")
+        .with_app_id(icone::APP)
         .with_title(titre)
+        .with_icon(icone)
         .with_inner_size([800.0, 480.0])
         // la fenêtre du jumeau partage l'échelle de celle-ci
         .with_resizable(jumeau.is_none());
@@ -40,8 +44,9 @@ fn main() {
     if a("--bouton") {
         // même identifiant de fenêtre : le bureau l'envoie aussi sur le petit écran
         let viewport = ViewportBuilder::default()
-            .with_app_id("ecran-cnc")
+            .with_app_id(icone::APP)
             .with_title(TITRE)
+            .with_icon(icone::ecran())
             .with_inner_size(TAILLE)
             .with_resizable(false)
             .with_decorations(false);
@@ -51,6 +56,9 @@ fn main() {
             Box::new(|cc| Ok(Box::new(Bouton::new(cc)))),
         );
         return; // bouton fermé autrement : lancer.sh rouvre l'écran
+    }
+    if jumeau.is_none() && !a("--demo") {
+        icone::poser_sur_le_bureau();
     }
     let r = eframe::run_native(
         "ecran-cnc",

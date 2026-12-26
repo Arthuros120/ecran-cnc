@@ -4,6 +4,7 @@ mod base;
 pub mod bouton;
 mod enseigne;
 mod essai;
+pub mod icone;
 mod jumeau;
 mod limites;
 mod vues;

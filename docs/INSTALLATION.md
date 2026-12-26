@@ -41,6 +41,7 @@ Pour installer un programme déjà téléchargé : `sh installation/installer.sh
 | --- | --- |
 | Le programme, deux versions au plus | `~/ecran-cnc-v2/` |
 | Le démarrage avec le bureau | `~/.config/autostart/ecran-cnc.desktop` |
+| Le logo et sa fiche, pour la barre des tâches | `~/.local/share/icons/hicolor/scalable/apps/ecran-cnc.svg` et `~/.local/share/applications/ecran-cnc.desktop`, posés par l'écran à son lancement |
 | La règle qui pose la fenêtre sur le petit écran | un bloc `ecran-cnc-v2` dans `~/.config/labwc/rc.xml` (l'original est gardé en `rc.xml.avant-ecran-cnc-v2`) |
 
 Ensuite l'écran écrit ses réglages et son journal dans `~/.config/ecran-cnc/`, et les versions de configuration dans `~/configurations-cnc/`.
