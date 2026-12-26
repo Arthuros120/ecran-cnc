@@ -262,7 +262,14 @@ impl Liaison {
         self.reveil.maintenant();
     }
 
+    /// Depuis le repos, ou depuis une alarme pour en sortir. Jamais pendant un mouvement.
     pub fn home(&self) {
+        {
+            let mut e = self.etat();
+            if !(e.libre() || e.mach == Machine::Alarm) {
+                return e.dire("La machine est occupée.");
+            }
+        }
         self.a_part(|l| {
             let bloquee = matches!(&*l.etat(), Etat { alarme: Some(a), .. } if a != "Homing");
             if bloquee {
@@ -483,13 +490,22 @@ impl Liaison {
         }
     }
     pub fn pause(&self) {
+        if !self.etat().usine() {
+            return;
+        }
         self.cmd(json!(["gcode:pause"]));
         self.verifier(|e| e.flux == Flux::Paused || e.flux == Flux::Idle);
     }
     pub fn reprendre(&self) {
+        if self.etat().flux != Flux::Paused {
+            return;
+        }
         self.cmd(json!(["gcode:resume"]));
     }
     pub fn continuer(&self) {
+        if !matches!(self.etat().mach, Machine::Hold | Machine::Door) {
+            return;
+        }
         self.cmd(json!(["cyclestart"]));
     }
     pub fn stop(&self) {
