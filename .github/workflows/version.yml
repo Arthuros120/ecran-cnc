@@ -48,7 +48,7 @@ jobs:
 
   # Le jumeau numérique s'essaie sur un Mac : vérifier que l'écran s'y compile, et garder le programme.
   mac:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
