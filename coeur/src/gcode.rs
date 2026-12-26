@@ -105,6 +105,7 @@ impl Mots {
         self.mots.clear();
         self.nombre.clear();
         let (mut lettre, mut commentaire) = (None, false);
+        // octet par octet : tout ce qui compte est en ASCII, le reste est ignoré
         for c in ligne.chars() {
             match c {
                 '(' => commentaire = true,
@@ -267,9 +268,15 @@ mod essais {
                 _ => format!("G0 Z5 ; dégagement\nG0 X{x} Y{y}\n"),
             };
         }
-        let debut = std::time::Instant::now();
-        let f = lire(&g);
-        println!("{} Mo, {} segments, {} points de contour : {:?}", g.len() >> 20, f.trajet.len(), f.contour.len(), debut.elapsed());
+        // le meilleur de cinq passages : la machine d'essai fait autre chose en même temps
+        let mut meilleur = std::time::Duration::MAX;
+        for _ in 0..5 {
+            let debut = std::time::Instant::now();
+            let f = lire(&g);
+            meilleur = meilleur.min(debut.elapsed());
+            assert!(f.trajet.len() > 100_000 && f.contour.len() > 3);
+        }
+        println!("{} Mo lus en {meilleur:?}", g.len() >> 20);
     }
     #[test]
     fn mots_et_commentaires() {
