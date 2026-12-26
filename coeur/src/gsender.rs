@@ -60,22 +60,7 @@ impl Liaison {
         let (a, s) = (l.clone(), sortie.clone());
         thread::spawn(move || a.boucle(fixe, s));
         thread::spawn(move || ecrire(file, sortie));
-        let b = l.clone();
-        thread::spawn(move || loop {
-            b.chercher_cnc();
-            b.reprendre_calibrage();
-            thread::sleep(Duration::from_secs(2));
-        });
-        let c = l.clone();
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_millis(300));
-            let mut e = c.etat();
-            if e.palpage.is_some() {
-                e.verifier_palpage();
-                drop(e);
-                c.reveil.maintenant();
-            }
-        });
+        l.veiller();
         l
     }
 
@@ -92,7 +77,30 @@ impl Liaison {
         };
         let prise = Prise { l: l.clone(), file };
         thread::spawn(move || machine(prise));
+        l.veiller();
         l
+    }
+    /// Les deux surveillances de fond, avec gSender comme avec une machine simulée : chercher la CNC et remettre
+    /// les réglages d'une mesure de limite interrompue, toutes les 2 s ; suivre un palpage, toutes les 300 ms.
+    fn veiller(&self) {
+        let b = self.clone();
+        thread::spawn(move || loop {
+            if !b.simulee {
+                b.chercher_cnc();
+            }
+            b.reprendre_calibrage();
+            thread::sleep(Duration::from_secs(2));
+        });
+        let c = self.clone();
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(300));
+            let mut e = c.etat();
+            if e.palpage.is_some() {
+                e.verifier_palpage();
+                drop(e);
+                c.reveil.maintenant();
+            }
+        });
     }
     pub fn reveiller(&self) {
         self.reveil.maintenant();

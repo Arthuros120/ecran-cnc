@@ -12,7 +12,7 @@ fn programme() -> String {
     let mut g = String::from("G90 G21\nM3 S12000\nG0 X0 Y0 Z5\n");
     for passe in 1..=4 {
         let z = -0.6 * passe as f64;
-        g += &format!("G0 X5 Y5\nG1 Z{z} F200\nG1 X55 F900\nG2 X60 Y10 I0 J5\nG1 Y35\nG3 X55 Y40 I-5 J0\nG1 X5\nG1 Y5\nG0 Z3\nG0 X40 Y22\nG1 Z{z}\nG2 X40 Y22 I-10 J0\nG2 X35 Y22 I-7.5 J0\nG0 Z3\n");
+        g += &format!("G0 X5 Y5\nG1 Z{z} F200\nG1 X55 F900\nG2 X60 Y10 I0 J5\nG1 Y35\nG3 X55 Y40 I-5 J0\nG1 X5\nG1 Y5\nG0 Z3\nG0 X40 Y22\nG1 Z{z}\nG2 X40 Y22 I-10 J0\nG2 X25 Y22 I-7.5 J0\nG0 Z3\n");
     }
     g + "G28 G91 Z0\nM5\nM30\n"
 }
