@@ -9,9 +9,11 @@ Une fraise taille l’écran : le rectangle a les proportions du vrai, 800 × 48
 <div class="logos">
 <img src="identite/logo.svg" alt="Logo en couleurs" width="180" height="180">
 <img src="identite/logo-encre.svg" alt="Logo en une seule couleur" width="180" height="180">
+<img src="identite/logo-jumeau.svg" alt="Logo du jumeau, sur fond encre" width="180" height="180">
 </div>
 
 - Version en couleurs : [logo.svg](identite/logo.svg). Une seule couleur, pour graver ou imprimer : [logo-encre.svg](identite/logo-encre.svg).
+- Sur fond encre, pour le jumeau numérique seulement : [logo-jumeau.svg](identite/logo-jumeau.svg). Il évite de confondre la fausse machine et la vraie.
 - Pas en dessous de 24 pixels. Laissez autour un vide d’un quart de sa largeur.
 - Ne le penchez pas, ne changez pas ses couleurs, ne lui ajoutez pas d’ombre.
 
