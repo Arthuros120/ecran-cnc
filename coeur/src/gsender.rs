@@ -627,6 +627,7 @@ impl Liaison {
         e.palpage = None;
         e.home_en_cours = None;
         e.home = false;
+        e.palpe = false;
         e.fait = 0;
         e.arret = true;
     }

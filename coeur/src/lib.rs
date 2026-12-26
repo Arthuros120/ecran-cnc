@@ -83,6 +83,8 @@ impl Coeur {
             EtapeSuivante => l.etat().etape_suivante(),
             ZeroXY => l.zero_xy(),
             Palper => l.palper(),
+            GarderPalpage => l.etat().garder_palpage(),
+            RefairePalpage => l.etat().refaire_palpage(),
             PieceSuivante => l.etat().piece_suivante(),
             Deplacer(d) => l.jog(d),
             ArreterDeplacement => l.jog_stop(),

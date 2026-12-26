@@ -14,6 +14,8 @@ Ces essais tournent à chaque pull request.
 | Fraise en haut, aller au zéro, contour : seulement après le Home | `trajets_seulement_apres_le_home` |
 | Palper : seulement après un contact essayé au doigt | `palper_demande_un_contact_essaye` |
 | Le palpage ne se valide pas à la main | `etapes_a_la_main` |
+| Un palpage ne peut être gardé que s'il a réussi depuis le dernier Home, sans alarme depuis, et machine au repos | `palpage_garde_ou_refait` |
+| Après un arrêt, le Home n'est gardé que si la carte n'est pas passée en alarme | `fin_et_arret`, `demarrage` |
 | Contour refusé s'il sort de la course X ou Y | `contour_refuse_hors_course` |
 | Stop freine d'abord jusqu'à l'arrêt, puis coupe : la position est gardée | `arreter_freine_avant_de_couper` |
 | Pause seulement en usinage, reprise seulement en pause | `pause_et_reprise_a_leur_moment` |

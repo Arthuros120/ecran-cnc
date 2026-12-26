@@ -22,6 +22,10 @@ pub enum Commande {
     /// Le zéro X et Y de la pièce est ici.
     ZeroXY,
     Palper,
+    /// Même fraise et même épaisseur de pièce : le palpage d'avant reste bon, la préparation est finie.
+    GarderPalpage,
+    /// La fraise ou la pièce a changé : le palpage d'avant ne compte plus.
+    RefairePalpage,
     /// Après une pièce terminée : on garde le Home, le reste est à refaire.
     PieceSuivante,
 

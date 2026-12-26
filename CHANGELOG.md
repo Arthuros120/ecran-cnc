@@ -5,6 +5,17 @@
 - **Jumeau numérique** (`ecran-cnc --jumeau`) : une fausse CNC complète pour essayer l'écran sans la machine,
   avec une fenêtre 3D où la pièce se creuse. Voir [docs/JUMEAU.md](docs/JUMEAU.md).
 
+## 2.5.0
+
+- **Après un arrêt, la préparation n'est plus toute à refaire.** Un usinage arrêté machine au repos garde le Home,
+  la pièce et le zéro X et Y : l'écran reprend à l'étape de la fraise. Si la carte est passée en alarme
+  (arrêt en plein mouvement, arrêt d'urgence), tout reste à refaire depuis le Home, comme avant.
+- **Le palpage n'est plus redemandé à chaque fois.** Après un arrêt, une pièce terminée ou un changement de fichier,
+  l'écran demande « Même fraise ? » : « Garder » reprend le palpage d'avant, « Refaire » le recommence.
+  Un nouveau Home ou une alarme effacent le palpage gardé.
+- **Bouton « Fichier » pendant la préparation** : charger un fichier ou en changer sans quitter la préparation.
+  La profondeur et la largeur du nouveau fichier sont contrôlées avant Démarrer.
+
 ## 2.4.1
 
 - **Corrigé, arrêt d'urgence pendant un usinage** : si la carte redémarre en plein usinage, l'écran restait sur

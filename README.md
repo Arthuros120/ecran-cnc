@@ -7,7 +7,8 @@ gSender garde toujours la main. Cet écran se branche à côté, comme un client
 la connexion de la CNC et ne change aucun réglage, sauf une limite de course mesurée et validée sur l'écran. Il l'ouvre seulement quand on touche la CNC dans la liste. Il charge un fichier seulement quand on le choisit, et ne démarre rien avec.
 
 - **Préparation guidée** : Home, pièce, zéro X et Y, fraise, test du contact, palpage du Z, retrait de la cale.
-  Démarrer reste bloqué tant que tout n'est pas fait, ou si le fichier descend plus bas que la machine.
+  Démarrer reste bloqué tant que tout n'est pas fait, ou si le fichier descend plus bas ou va plus loin que la machine.
+  Après un arrêt ou une pièce finie, le Home, le zéro et le palpage encore bons sont gardés ; le fichier se change sans quitter la préparation.
 - **Usinage** : avancement, trajet en 3D, pause et arrêt sans perte de position.
 - **Connexion** : si aucune CNC n'est connectée dans gSender, liste ce qui est branché en USB et connecte celle qu'on touche.
 - **Fichiers** : liste des G-code du dossier personnel du Pi, les plus récents d'abord, avec aperçu du tracé avant de charger.

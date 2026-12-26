@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "ecran-cnc"
-version = "2.4.1"
+version = "2.5.0"
 dependencies = [
  "chrono",
  "ecran-cnc-coeur",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "ecran-cnc-coeur"
-version = "2.4.1"
+version = "2.5.0"
 dependencies = [
  "chrono",
  "serde_json",
