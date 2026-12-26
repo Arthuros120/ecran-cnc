@@ -12,11 +12,19 @@ impl App {
                 self.faire(Commande::ArreterDeplacement);
             }
         } else {
-            if zero && t.tenir_court("Zéro ici", r(480.0, 20.0, 148.0, 64.0), style(VERT, BLANC, 22.0).jauge(VERT_NUIT), e.libre()) {
+            if zero
+                && t.tenir_court(
+                    "Zéro ici",
+                    r(480.0, 20.0, 148.0, 64.0),
+                    style(VERT, BLANC, 22.0).jauge(VERT_NUIT),
+                    e.libre(),
+                )
+            {
                 self.faire(Commande::ZeroXY);
                 self.page = Page::Preparer;
             }
-            if t.bouton("Terminé", r(640.0, 20.0, 136.0, 64.0), if zero { "Annuler" } else { "Terminé" }, BARRE, true) {
+            if t.bouton("Terminé", r(640.0, 20.0, 136.0, 64.0), if zero { "Annuler" } else { "Terminé" }, BARRE, true)
+            {
                 self.page = self.retour;
             }
         }
@@ -29,7 +37,16 @@ impl App {
             t.aplat(q, if tenu { BLEU_NUIT } else { BLEU }, 16);
             let (m, k) = (q.center(), sens as f32);
             fleche(t, m - vec2(0.0, 46.0 * k), vec2(0.0, -k), 15.0, BLANC);
-            t.ligne(m.x, m.y + 4.0 * k, CENTRE, if sens > 0.0 { "Z +" } else { "Z \u{2212}" }, P::Gras, 32.0, BLANC, 80.0);
+            t.ligne(
+                m.x,
+                m.y + 4.0 * k,
+                CENTRE,
+                if sens > 0.0 { "Z +" } else { "Z \u{2212}" },
+                P::Gras,
+                32.0,
+                BLANC,
+                80.0,
+            );
             t.ligne(m.x, m.y + 44.0 * k, CENTRE, id, P::Demi, 18.0, BLANC, 84.0);
             if appui {
                 self.faire(Commande::Deplacer([0.0, 0.0, sens * self.pas]));
@@ -52,7 +69,15 @@ impl App {
         // pour vérifier le zéro de la pièce : la fraise monte, puis X et Y y vont
         let actif = e.libre() && e.home;
         let s = if actif { style(BLEU, BLANC, 25.0) } else { style(ETEINT, GRIS, 25.0) };
-        if t.tenir("Zéro X Y", r(512.0, 366.0, 264.0, 94.0), "Aller au zéro X Y", if e.home { "Maintenir appuyé" } else { "Après le Home" }, s, TENIR, actif) {
+        if t.tenir(
+            "Zéro X Y",
+            r(512.0, 366.0, 264.0, 94.0),
+            "Aller au zéro X Y",
+            if e.home { "Maintenir appuyé" } else { "Après le Home" },
+            s,
+            TENIR,
+            actif,
+        ) {
             self.faire(Commande::AllerAuZero);
         }
     }

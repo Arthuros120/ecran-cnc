@@ -5,9 +5,16 @@ use super::*;
 impl App {
     pub(super) fn vue_travail(&mut self, t: &mut Toile, f: &mut Frame, e: &Etat) {
         let pause = e.flux == Flux::Paused;
-        let (fond, encre, creux) = if pause { (JAUNE, ENCRE, Color32::from_rgb(0xB8, 0x7F, 0x00)) } else { (VERT, BLANC, VERT_NUIT) };
+        let (fond, encre, creux) =
+            if pause { (JAUNE, ENCRE, Color32::from_rgb(0xB8, 0x7F, 0x00)) } else { (VERT, BLANC, VERT_NUIT) };
         t.aplat(PLEIN, fond, 0);
-        let titre = if e.stop_en_cours { "Arrêt en cours" } else if pause { "En pause" } else { "Usinage en cours" };
+        let titre = if e.stop_en_cours {
+            "Arrêt en cours"
+        } else if pause {
+            "En pause"
+        } else {
+            "Usinage en cours"
+        };
         t.titre(24.0, 20.0, titre, 36.0, encre);
         t.ligne(524.0, 44.0, DROITE, &e.job.nom, P::Moyen, 21.0, encre, 215.0);
         let p = e.pourcent();
@@ -60,12 +67,29 @@ impl App {
         let home = e.home_en_cours.is_some();
         t.aplat(PLEIN, VERT, 0);
         crate::ui::essai::titre(if home { "Home en cours" } else { "Palpage en cours" });
-        t.ligne(24.0, 62.0, GAUCHE, if home { "Home en cours" } else { "Palpage en cours" }, P::EtroitGras, 74.0, BLANC, 500.0);
+        t.ligne(
+            24.0,
+            62.0,
+            GAUCHE,
+            if home { "Home en cours" } else { "Palpage en cours" },
+            P::EtroitGras,
+            74.0,
+            BLANC,
+            500.0,
+        );
         let image = r(24.0, 122.0, 282.0, 334.0);
         if let Some(i) = self.scene(f, &t.ui.ctx().clone(), if home { Clip::Home } else { Clip::Palper }, image, e) {
-            if home { t.image(i, image) } else { t.vignette(i, image, Color32::from_rgb(0x1B, 0x7A, 0x64)) }
+            if home {
+                t.image(i, image)
+            } else {
+                t.vignette(i, image, Color32::from_rgb(0x1B, 0x7A, 0x64))
+            }
         }
-        let n = if home { "Le Z monte, puis la machine va en butée. Ne touchez à rien." } else { "La fraise descend doucement jusqu’à la cale. Ne touchez à rien." };
+        let n = if home {
+            "Le Z monte, puis la machine va en butée. Ne touchez à rien."
+        } else {
+            "La fraise descend doucement jusqu’à la cale. Ne touchez à rien."
+        };
         let h = t.hauteur(204.0, n, P::Demi, 26.0, 34.0);
         t.texte(322.0, 286.0 - h / 2.0, 206.0, n, P::Demi, 26.0, 34.0, BLANC);
         if t.bouton("Arrêter", r(548.0, 20.0, 228.0, 440.0), "Arrêter", style(BLANC, ROUGE_TEXTE, 40.0), true) {
@@ -77,7 +101,16 @@ impl App {
         t.aplat(PLEIN, JAUNE, 0);
         crate::ui::essai::titre("En attente");
         t.ligne(24.0, 160.0, GAUCHE, "En attente", P::EtroitGras, 112.0, ENCRE, 500.0);
-        t.texte(24.0, 236.0, 480.0, "Un mouvement est resté en pause. Terminez-le ou annulez-le.", P::Demi, 28.0, 38.0, ENCRE);
+        t.texte(
+            24.0,
+            236.0,
+            480.0,
+            "Un mouvement est resté en pause. Terminez-le ou annulez-le.",
+            P::Demi,
+            28.0,
+            38.0,
+            ENCRE,
+        );
         if t.tenir("Terminer", r(548.0, 20.0, 228.0, 284.0), "Terminer", "Maintenir appuyé", REPRENDRE, TENIR, true) {
             self.faire(Commande::Continuer);
         }
@@ -93,13 +126,29 @@ impl App {
         t.ligne(24.0, 72.0, GAUCHE, "Alarme", P::EtroitGras, 112.0, BLANC, 700.0);
         t.texte(24.0, 134.0, 750.0, alarme(code), P::Gras, 28.0, 36.0, BLANC);
         let palpage = matches!(code, "4" | "5");
-        let l = [if palpage { "Vérifiez la pince, la cale et la hauteur de la fraise." } else { "Regardez ce qui a bloqué et dégagez la fraise." }, "Relâchez l’arrêt d’urgence s’il est enfoncé.", "Refaites le Home, puis le palpage."];
+        let l = [
+            if palpage {
+                "Vérifiez la pince, la cale et la hauteur de la fraise."
+            } else {
+                "Regardez ce qui a bloqué et dégagez la fraise."
+            },
+            "Relâchez l’arrêt d’urgence s’il est enfoncé.",
+            "Refaites le Home, puis le palpage.",
+        ];
         for (i, x) in l.into_iter().enumerate() {
             t.ligne(24.0, 206.0 + 38.0 * i as f32, GAUCHE, &format!("{}.  {x}", i + 1), P::Demi, 24.0, BLANC, 750.0);
         }
         let qui = self.p.contact.as_ref().map_or("demandez de l’aide".into(), |c| format!("appelez {c}"));
         t.texte(24.0, 372.0, 400.0, &format!("Alarme n° {code}. En cas de doute, {qui}."), P::Moyen, 22.0, 28.0, BLANC);
-        if t.tenir("Refaire le Home", r(456.0, 344.0, 320.0, 112.0), "Refaire le Home", "Maintenir appuyé", ARRETER, TENIR, true) {
+        if t.tenir(
+            "Refaire le Home",
+            r(456.0, 344.0, 320.0, 112.0),
+            "Refaire le Home",
+            "Maintenir appuyé",
+            ARRETER,
+            TENIR,
+            true,
+        ) {
             self.page = Page::Preparer;
             self.faire(Commande::Home);
         }
@@ -110,9 +159,36 @@ impl App {
         t.aplat(PLEIN, BLEU, 0);
         crate::ui::essai::titre("Pièce terminée");
         t.ligne(24.0, 72.0, GAUCHE, "Pièce terminée", P::EtroitGras, 112.0, BLANC, 750.0);
-        t.ligne(24.0, 158.0, GAUCHE, &format!("{nom}, usiné en {} min", (ms / 60000.0).round().max(1.0)), P::Gras, 28.0, BLANC, 750.0);
-        t.texte(24.0, 196.0, 740.0, "Attendez que la broche soit arrêtée avant de retirer la pièce.", P::Moyen, 26.0, 34.0, BLANC);
-        t.texte(24.0, 240.0, 740.0, "Pour finir la séance, touchez Disconnect dans gSender.", P::Moyen, 22.0, 30.0, BLANC);
+        t.ligne(
+            24.0,
+            158.0,
+            GAUCHE,
+            &format!("{nom}, usiné en {} min", (ms / 60000.0).round().max(1.0)),
+            P::Gras,
+            28.0,
+            BLANC,
+            750.0,
+        );
+        t.texte(
+            24.0,
+            196.0,
+            740.0,
+            "Attendez que la broche soit arrêtée avant de retirer la pièce.",
+            P::Moyen,
+            26.0,
+            34.0,
+            BLANC,
+        );
+        t.texte(
+            24.0,
+            240.0,
+            740.0,
+            "Pour finir la séance, touchez Disconnect dans gSender.",
+            P::Moyen,
+            22.0,
+            30.0,
+            BLANC,
+        );
         let vers = |app: &mut App, p: Page| {
             app.faire(Commande::PieceSuivante);
             app.page = p;
@@ -120,7 +196,8 @@ impl App {
         if t.bouton("Menu", r(24.0, 328.0, 240.0, 128.0), "Menu", CONTOUR, true) {
             vers(self, Page::Accueil);
         }
-        if t.bouton("Autre pièce", r(280.0, 328.0, 496.0, 128.0), "Autre pièce", style(BLANC, BLEU_NUIT, 34.0), true) {
+        if t.bouton("Autre pièce", r(280.0, 328.0, 496.0, 128.0), "Autre pièce", style(BLANC, BLEU_NUIT, 34.0), true)
+        {
             vers(self, Page::Preparer);
         }
     }

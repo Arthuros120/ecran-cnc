@@ -13,18 +13,34 @@ fn main() {
     if a("--version") {
         return println!("{}", ecran_cnc_coeur::maj::VERSION);
     }
-    let mut v = ViewportBuilder::default().with_app_id("ecran-cnc").with_title("Écran de la CNC").with_inner_size([800.0, 480.0]);
+    let mut v = ViewportBuilder::default()
+        .with_app_id("ecran-cnc")
+        .with_title("Écran de la CNC")
+        .with_inner_size([800.0, 480.0]);
     if a("--kiosque") {
         v = v.with_fullscreen(true).with_decorations(false);
     }
     let options = eframe::NativeOptions { viewport: v, ..Default::default() };
     if a("--bouton") {
         // même identifiant de fenêtre : le bureau l'envoie aussi sur le petit écran
-        let viewport = ViewportBuilder::default().with_app_id("ecran-cnc").with_title(TITRE).with_inner_size(TAILLE).with_resizable(false).with_decorations(false);
-        let _ = eframe::run_native("ecran-cnc-bouton", eframe::NativeOptions { viewport, ..Default::default() }, Box::new(|cc| Ok(Box::new(Bouton::new(cc)))));
+        let viewport = ViewportBuilder::default()
+            .with_app_id("ecran-cnc")
+            .with_title(TITRE)
+            .with_inner_size(TAILLE)
+            .with_resizable(false)
+            .with_decorations(false);
+        let _ = eframe::run_native(
+            "ecran-cnc-bouton",
+            eframe::NativeOptions { viewport, ..Default::default() },
+            Box::new(|cc| Ok(Box::new(Bouton::new(cc)))),
+        );
         return; // bouton fermé autrement : lancer.sh rouvre l'écran
     }
-    let r = eframe::run_native("ecran-cnc", options, Box::new(move |cc| Ok(Box::new(ui::App::new(cc, a("--demo"), a("--kiosque"))))));
+    let r = eframe::run_native(
+        "ecran-cnc",
+        options,
+        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, a("--demo"), a("--kiosque"))))),
+    );
     if let Err(e) = r {
         eprintln!("L’écran n’a pas pu s’ouvrir : {e}");
         std::process::exit(1);

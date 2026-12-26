@@ -15,7 +15,10 @@ fn banc() -> (Coeur, Prise) {
         let mut e = prise.etat();
         (e.lien, e.port) = (true, Some("essai".into()));
     }
-    prise.emettre("controller:settings", &[json!("Grbl"), json!({"settings": {"$20": "1", "$22": "1", "$130": "295", "$131": "166", "$132": "72"}})]);
+    prise.emettre(
+        "controller:settings",
+        &[json!("Grbl"), json!({"settings": {"$20": "1", "$22": "1", "$130": "295", "$131": "166", "$132": "72"}})],
+    );
     (coeur, prise)
 }
 fn machine(prise: &Prise, etat: &str, z: f64) {
@@ -27,7 +30,10 @@ fn prete() -> (Coeur, Prise) {
     let (coeur, prise) = banc();
     machine(&prise, "Idle", -20.0);
     prise.emettre("homing:has-homed", &[json!(true)]);
-    prise.emettre("file:load", &[json!("G90\nG0 X0 Y0 Z5\nG1 Z-2\nG1 X40\nG1 Y30\nG1 X0\nG1 Y0"), json!(7), json!("piece.nc")]);
+    prise.emettre(
+        "file:load",
+        &[json!("G90\nG0 X0 Y0 Z5\nG1 Z-2\nG1 X40\nG1 Y30\nG1 X0\nG1 Y0"), json!(7), json!("piece.nc")],
+    );
     prise.etat().fait = 6;
     (coeur, prise)
 }
@@ -86,7 +92,19 @@ fn rien_ne_bouge_pendant_un_usinage() {
     let (coeur, prise) = prete();
     prise.emettre("workflow:state", &[json!("running")]);
     machine(&prise, "Run", -62.0);
-    for c in [Commande::Home, Commande::Reprendre, Commande::Continuer, Commande::Deplacer([1.0, 0.0, 0.0]), Commande::ZeroXY, Commande::Palper, Commande::FraiseEnHaut, Commande::AllerAuZero, Commande::Contour, Commande::Demarrer, Commande::Calibrer { axe: 0, a_l_oeil: true }] {
+    for c in [
+        Commande::Home,
+        Commande::Reprendre,
+        Commande::Continuer,
+        Commande::Deplacer([1.0, 0.0, 0.0]),
+        Commande::ZeroXY,
+        Commande::Palper,
+        Commande::FraiseEnHaut,
+        Commande::AllerAuZero,
+        Commande::Contour,
+        Commande::Demarrer,
+        Commande::Calibrer { axe: 0, a_l_oeil: true },
+    ] {
         coeur.executer(c);
     }
     rien(&prise);
@@ -98,7 +116,12 @@ fn rien_ne_bouge_pendant_un_usinage() {
 fn trajets_seulement_apres_le_home() {
     let (coeur, prise) = banc();
     machine(&prise, "Idle", -20.0);
-    for c in [Commande::FraiseEnHaut, Commande::AllerAuZero, Commande::Contour, Commande::Calibrer { axe: 2, a_l_oeil: false }] {
+    for c in [
+        Commande::FraiseEnHaut,
+        Commande::AllerAuZero,
+        Commande::Contour,
+        Commande::Calibrer { axe: 2, a_l_oeil: false },
+    ] {
         coeur.executer(c);
     }
     rien(&prise);
@@ -115,7 +138,10 @@ fn palper_demande_un_contact_essaye() {
     rien(&prise);
     // le contact se ferme puis s'ouvre : l'essai est fait
     for ferme in [true, false] {
-        prise.emettre("controller:state", &[json!("Grbl"), json!({"status": {"activeState": "Idle", "probeActive": ferme}})]);
+        prise.emettre(
+            "controller:state",
+            &[json!("Grbl"), json!({"status": {"activeState": "Idle", "probeActive": ferme}})],
+        );
     }
     assert_eq!(coeur.etat().essai_contact, 2);
     coeur.executer(Commande::Palper);
@@ -137,7 +163,10 @@ fn palper_demande_un_contact_essaye() {
 fn contour_refuse_hors_course() {
     let (coeur, prise) = prete();
     // zéro pièce à X 100 : un fichier large de 250 mm sortirait de la course de 295 mm
-    prise.emettre("file:load", &[json!("G90\nG0 X0 Y0 Z5\nG1 Z-1\nG1 X250\nG1 Y10\nG1 X0"), json!(6), json!("large.nc")]);
+    prise.emettre(
+        "file:load",
+        &[json!("G90\nG0 X0 Y0 Z5\nG1 Z-1\nG1 X250\nG1 Y10\nG1 X0"), json!(6), json!("large.nc")],
+    );
     prise.etat().fait = 6;
     coeur.executer(Commande::Contour);
     rien(&prise);
@@ -209,7 +238,14 @@ fn sans_cnc_connectee_rien_ne_part() {
     let (coeur, prise) = prete();
     prise.emettre("serialport:close", &[]);
     prise.etat().port = None;
-    for c in [Commande::Home, Commande::Deplacer([1.0, 0.0, 0.0]), Commande::Demarrer, Commande::Arreter, Commande::Couper, Commande::Pause] {
+    for c in [
+        Commande::Home,
+        Commande::Deplacer([1.0, 0.0, 0.0]),
+        Commande::Demarrer,
+        Commande::Arreter,
+        Commande::Couper,
+        Commande::Pause,
+    ] {
         coeur.executer(c);
     }
     std::thread::sleep(Duration::from_millis(300));

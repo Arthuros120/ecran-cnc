@@ -28,8 +28,23 @@ impl App {
         }
         let x = if anime { 34.0 } else { 150.0 + 6.0 * dx };
         t.ligne(x + dx, 200.0 + dy, GAUCHE, &heure(), P::Etroit, if anime { 160.0 } else { 230.0 }, BLANC, 600.0);
-        let etat = if !e.lien { "gSender ne répond pas" } else if e.port.is_none() { "CNC déconnectée" } else { "CNC au repos" };
-        t.ligne(x + dx + 4.0, (if anime { 300.0 } else { 335.0 }) + dy, GAUCHE, etat, P::Demi, 26.0, Color32::from_rgb(0x8A, 0x96, 0xA3), 400.0);
+        let etat = if !e.lien {
+            "gSender ne répond pas"
+        } else if e.port.is_none() {
+            "CNC déconnectée"
+        } else {
+            "CNC au repos"
+        };
+        t.ligne(
+            x + dx + 4.0,
+            (if anime { 300.0 } else { 335.0 }) + dy,
+            GAUCHE,
+            etat,
+            P::Demi,
+            26.0,
+            Color32::from_rgb(0x8A, 0x96, 0xA3),
+            400.0,
+        );
         // le premier appui réveille seulement
         if t.touche("Réveiller", tout, true).0 {
             self.veille = None;

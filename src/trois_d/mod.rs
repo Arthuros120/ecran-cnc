@@ -11,8 +11,8 @@ use eframe::glow::{self, HasContext as _};
 use eframe::Frame;
 use glam::camera::rh::{proj::opengl as proj, view::look_at_mat4};
 use glam::{Mat4, Quat, Vec3};
-use scenes::{Motif, Scene};
 pub use scenes::Clip;
+use scenes::{Motif, Scene};
 use std::sync::Arc;
 
 const OMBRE: i32 = 1536;
@@ -120,14 +120,29 @@ impl Atelier {
     pub fn new(gl: Arc<glow::Context>) -> Result<Self, String> {
         unsafe {
             let es = gl.get_parameter_string(glow::VERSION).contains("OpenGL ES");
-            let entete = if es { "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2DShadow;\n" } else { "#version 330\n" }.to_string();
+            let entete = if es {
+                "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2DShadow;\n"
+            } else {
+                "#version 330\n"
+            }
+            .to_string();
             let sommet = SOMMET.replace("NORMALE", "0.7");
             let prog = programme(&gl, &entete, &sommet, &COULEUR.replace("TAILLE", &format!("{OMBRE}.")))?;
             let prog_ombre = programme(&gl, &entete, "in vec3 p; in vec3 n; uniform mat4 monde, soleil; void main(){ gl_Position=soleil*monde*vec4(p+n*0.,1.); }", "void main(){}")?;
             let prog_trait = programme(&gl, &entete, TRAIT_S, TRAIT_F)?;
             let carte = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(carte));
-            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::DEPTH_COMPONENT24 as i32, OMBRE, OMBRE, 0, glow::DEPTH_COMPONENT, glow::UNSIGNED_INT, glow::PixelUnpackData::Slice(None));
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::DEPTH_COMPONENT24 as i32,
+                OMBRE,
+                OMBRE,
+                0,
+                glow::DEPTH_COMPONENT,
+                glow::UNSIGNED_INT,
+                glow::PixelUnpackData::Slice(None),
+            );
             for (k, v) in [
                 (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
                 (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
@@ -145,13 +160,42 @@ impl Atelier {
             gl.read_buffer(glow::NONE);
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
             gl.bind_texture(glow::TEXTURE_2D, None);
-            Ok(Atelier { gl, prog, prog_ombre, prog_trait, carte, fbo_ombre, scene: None, trajet: None, cibles: vec![] })
+            Ok(Atelier {
+                gl,
+                prog,
+                prog_ombre,
+                prog_trait,
+                carte,
+                fbo_ombre,
+                scene: None,
+                trajet: None,
+                cibles: vec![],
+            })
         }
     }
     /// Dessine la scène et rend l'image à afficher.
     /// `machine` : position de chaque axe, de 0 à 1, pour `Clip::Machine`. `angle` : tour de la vue.
-    pub fn scene(&mut self, f: &mut Frame, clip: Clip, k: f32, machine: [f32; 3], angle: f32, taille: [i32; 2]) -> TextureId {
-        let cle = (0, clip, k.to_bits(), [(machine[0] * 600.0) as i32, (machine[1] * 600.0) as i32, (machine[2] * 600.0) as i32, (angle * 5000.0) as i32], 0);
+    pub fn scene(
+        &mut self,
+        f: &mut Frame,
+        clip: Clip,
+        k: f32,
+        machine: [f32; 3],
+        angle: f32,
+        taille: [i32; 2],
+    ) -> TextureId {
+        let cle = (
+            0,
+            clip,
+            k.to_bits(),
+            [
+                (machine[0] * 600.0) as i32,
+                (machine[1] * 600.0) as i32,
+                (machine[2] * 600.0) as i32,
+                (angle * 5000.0) as i32,
+            ],
+            0,
+        );
         let c = self.preparer(f, taille);
         if self.cibles[c].dessin == Some(cle) {
             return self.cibles[c].egui;
@@ -174,7 +218,8 @@ impl Atelier {
             s.animer(k);
             let monde: Vec<Option<Mat4>> = s.objets.iter().map(|o| s.monde(o.noeud)).collect();
             let e = s.etendue;
-            let soleil = proj::orthographic(-e, e, -e, e, 1.0, e * 6.0) * look_at_mat4(s.vise + s.soleil * e * 3.0, s.vise, Vec3::Y);
+            let soleil = proj::orthographic(-e, e, -e, e, 1.0, e * 6.0)
+                * look_at_mat4(s.vise + s.soleil * e * 3.0, s.vise, Vec3::Y);
             gl.bind_vertex_array(Some(tampon.vao));
             gl.enable(glow::DEPTH_TEST);
             gl.depth_func(glow::LEQUAL);
@@ -228,14 +273,27 @@ impl Atelier {
     }
 
     /// Le trajet du fichier : fait en clair, à faire en foncé, fraise en jaune.
-    pub fn trajet(&mut self, f: &Arc<Fichier>, avance: f32, fraise: Option<[f32; 3]>, taille: [i32; 2], image: &mut Frame) -> Option<TextureId> {
+    pub fn trajet(
+        &mut self,
+        f: &Arc<Fichier>,
+        avance: f32,
+        fraise: Option<[f32; 3]>,
+        taille: [i32; 2],
+        image: &mut Frame,
+    ) -> Option<TextureId> {
         let p = fraise.unwrap_or_default();
         // jamais l'adresse en mémoire : celle d'un fichier oublié est souvent redonnée au suivant
         let id = f.id;
         if f.trajet.is_empty() {
             return None;
         }
-        let cle = (1, Clip::Machine, (avance * 1000.0) as u32, [(p[0] * 5.0) as i32, (p[1] * 5.0) as i32, (p[2] * 5.0) as i32, fraise.is_some() as i32], id);
+        let cle = (
+            1,
+            Clip::Machine,
+            (avance * 1000.0) as u32,
+            [(p[0] * 5.0) as i32, (p[1] * 5.0) as i32, (p[2] * 5.0) as i32, fraise.is_some() as i32],
+            id,
+        );
         let c = self.preparer(image, taille);
         if self.cibles[c].dessin == Some(cle) {
             return Some(self.cibles[c].egui);
@@ -287,7 +345,8 @@ impl Atelier {
             let vers = Vec3::new(-0.35, -0.9, 0.95).normalize();
             let format = taille[0] as f32 / taille[1] as f32;
             let (dx, dy) = if format > 1.0 { (rayon * format, rayon) } else { (rayon, rayon / format) };
-            let vue = proj::orthographic(-dx, dx, -dy, dy, 0.1, rayon * 20.0) * look_at_mat4(centre + vers * rayon * 10.0, centre, Vec3::Z);
+            let vue = proj::orthographic(-dx, dx, -dy, dy, 0.1, rayon * 20.0)
+                * look_at_mat4(centre + vers * rayon * 10.0, centre, Vec3::Z);
             gl.use_program(Some(self.prog_trait));
             mat(&gl, self.prog_trait, "vue", &vue);
             let u = |n: &str| gl.get_uniform_location(self.prog_trait, n);
@@ -299,7 +358,9 @@ impl Atelier {
                 let p = Vec3::from(p);
                 let t = rayon * 0.09;
                 let mut v = Vec::new();
-                for (q, s) in [(p, p + Vec3::Z * t * 5.0), (p - Vec3::X * t, p + Vec3::X * t), (p - Vec3::Y * t, p + Vec3::Y * t)] {
+                for (q, s) in
+                    [(p, p + Vec3::Z * t * 5.0), (p - Vec3::X * t, p + Vec3::X * t), (p - Vec3::Y * t, p + Vec3::Y * t)]
+                {
                     v.extend([q.x, q.y, q.z, s.x, s.y, s.z, -1.0]);
                 }
                 gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
@@ -322,7 +383,9 @@ impl Atelier {
             let n = gl.get_parameter_i32(glow::MAX_SAMPLES).min(4);
             let fbo = gl.create_framebuffer().unwrap();
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-            for (format, place) in [(glow::RGBA8, glow::COLOR_ATTACHMENT0), (glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT)] {
+            for (format, place) in
+                [(glow::RGBA8, glow::COLOR_ATTACHMENT0), (glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT)]
+            {
                 let r = gl.create_renderbuffer().unwrap();
                 gl.bind_renderbuffer(glow::RENDERBUFFER, Some(r));
                 gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, n, format, w, h);
@@ -331,8 +394,23 @@ impl Atelier {
             gl.bind_renderbuffer(glow::RENDERBUFFER, None);
             let texture = gl.create_texture().unwrap();
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w, h, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
-            for (k, v) in [(glow::TEXTURE_MIN_FILTER, glow::LINEAR), (glow::TEXTURE_MAG_FILTER, glow::LINEAR), (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE)] {
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                w,
+                h,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(None),
+            );
+            for (k, v) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
             }
             gl.bind_texture(glow::TEXTURE_2D, None);
@@ -421,7 +499,11 @@ unsafe fn programme(gl: &glow::Context, entete: &str, s: &str, f: &str) -> Resul
         }
     }
     gl.link_program(p);
-    if gl.get_program_link_status(p) { Ok(p) } else { Err(gl.get_program_info_log(p)) }
+    if gl.get_program_link_status(p) {
+        Ok(p)
+    } else {
+        Err(gl.get_program_info_log(p))
+    }
 }
 
 #[cfg(test)]
@@ -432,7 +514,11 @@ mod essais {
     /// Aux huit coins de la course, sur chaque écran et pendant que la veille tourne, rien ne sort de l'image.
     #[test]
     fn machine_jamais_coupee() {
-        for (nom, format, angles) in [("accueil", 400.0 / 250.0, vec![0.0]), ("home", 282.0 / 334.0, vec![0.0]), ("veille", 440.0 / 430.0, vec![-0.5, -0.25, 0.0, 0.25, 0.5])] {
+        for (nom, format, angles) in [
+            ("accueil", 400.0 / 250.0, vec![0.0]),
+            ("home", 282.0 / 334.0, vec![0.0]),
+            ("veille", 440.0 / 430.0, vec![-0.5, -0.25, 0.0, 0.25, 0.5]),
+        ] {
             let mut b = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
             let mut s = Scene::nouvelle(Clip::Machine);
             for coin in 0..8 {

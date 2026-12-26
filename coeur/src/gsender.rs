@@ -3,7 +3,7 @@
 //! Il demande à gSender de l'ouvrir seulement quand on touche la CNC dans la liste, et qu'aucune n'est connectée.
 //! Il charge un fichier seulement quand on le choisit à l'écran, machine au repos, et ne le démarre jamais avec.
 
-use crate::etat::{Lecture, CALE, DESCENTE, Etat, Flux, HORS_COURSE, Machine, Palpage};
+use crate::etat::{Etat, Flux, Lecture, Machine, Palpage, CALE, DESCENTE, HORS_COURSE};
 use crate::fichiers::Apercu;
 use crate::reveil::Reveil;
 use serde_json::{json, Value};
@@ -48,7 +48,14 @@ pub fn ip_locale() -> Option<IpAddr> {
 impl Liaison {
     pub fn ouvrir(fixe: Option<String>, reveil: Reveil) -> Self {
         let (vers, file) = channel();
-        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil, montre: Default::default(), simulee: false };
+        let l = Liaison {
+            etat: Arc::new(Mutex::new(Etat::nouveau())),
+            adresse: Default::default(),
+            vers,
+            reveil,
+            montre: Default::default(),
+            simulee: false,
+        };
         let sortie: Arc<Mutex<Option<WebSocket<TcpStream>>>> = Default::default();
         let (a, s) = (l.clone(), sortie.clone());
         thread::spawn(move || a.boucle(fixe, s));
@@ -75,7 +82,14 @@ impl Liaison {
     /// Sans gSender : `machine` reçoit ce que l'écran envoie et répond à sa place.
     pub fn simuler(reveil: Reveil, machine: impl FnOnce(Prise) + Send + 'static) -> Self {
         let (vers, file) = channel();
-        let l = Liaison { etat: Arc::new(Mutex::new(Etat::nouveau())), adresse: Default::default(), vers, reveil, montre: Default::default(), simulee: true };
+        let l = Liaison {
+            etat: Arc::new(Mutex::new(Etat::nouveau())),
+            adresse: Default::default(),
+            vers,
+            reveil,
+            montre: Default::default(),
+            simulee: true,
+        };
         let prise = Prise { l: l.clone(), file };
         thread::spawn(move || machine(prise));
         l
@@ -110,7 +124,12 @@ impl Liaison {
         loop {
             let essais: Vec<String> = match &fixe {
                 Some(a) => vec![a.clone()],
-                None => ip_locale().map(|i| i.to_string()).into_iter().chain(["127.0.0.1".into()]).map(|h| format!("{h}:{PORT}")).collect(),
+                None => ip_locale()
+                    .map(|i| i.to_string())
+                    .into_iter()
+                    .chain(["127.0.0.1".into()])
+                    .map(|h| format!("{h}:{PORT}"))
+                    .collect(),
             };
             for a in essais {
                 if let Some(ws) = connecter(&a) {
@@ -277,9 +296,14 @@ impl Liaison {
                 thread::sleep(Duration::from_millis(1200));
             }
             // Un capteur enfoncé loin du Home tromperait la CNC : elle croirait y être et pousserait plus loin.
-            let coince = { let e = l.etat(); (0..3).any(|i| e.capteurs[i] && e.mpos[i].abs() > 20.0) };
+            let coince = {
+                let e = l.etat();
+                (0..3).any(|i| e.capteurs[i] && e.mpos[i].abs() > 20.0)
+            };
             if coince {
-                return l.etat().dire("Un capteur est enfoncé à l’opposé du Home. Écartez l’axe à la main, puis recommencez.");
+                return l
+                    .etat()
+                    .dire("Un capteur est enfoncé à l’opposé du Home. Écartez l’axe à la main, puis recommencez.");
             }
             l.cmd(json!(["homing"]));
             l.verifier(|e| e.home_en_cours.is_some() || e.home || e.mach == Machine::Alarm);
@@ -338,7 +362,19 @@ impl Liaison {
         }
         e.palpage = Some(Palpage { lance_ici: true, ..Default::default() });
         drop(e);
-        self.cmd(json!(["gcode", ["G21 G91", format!("G38.2 Z-{d:.2} F100"), "G0 Z2", "G38.2 Z-3 F40", "G4 P0.15", format!("G10 L20 P0 Z{CALE}"), "G0 Z10", "G90"]]));
+        self.cmd(json!([
+            "gcode",
+            [
+                "G21 G91",
+                format!("G38.2 Z-{d:.2} F100"),
+                "G0 Z2",
+                "G38.2 Z-3 F40",
+                "G4 P0.15",
+                format!("G10 L20 P0 Z{CALE}"),
+                "G0 Z10",
+                "G90"
+            ]
+        ]));
     }
     /// Monte la fraise tout en haut.
     pub fn fraise_en_haut(&self) {
@@ -354,7 +390,8 @@ impl Liaison {
         if !e.peut_contour() {
             return;
         }
-        let mut p: Vec<[f64; 2]> = e.contenu.contour.iter().map(|p| p.map(|v| (v as f64 * 1000.0).round() / 1000.0)).collect();
+        let mut p: Vec<[f64; 2]> =
+            e.contenu.contour.iter().map(|p| p.map(|v| (v as f64 * 1000.0).round() / 1000.0)).collect();
         if e.hors_course(&p) {
             return e.dire(HORS_COURSE);
         }
@@ -412,7 +449,10 @@ impl Liaison {
     /// Parcourt les points sans s'arrêter. Vrai : arrivé ; faux : machine immobile en chemin ; rien : arrêt demandé.
     fn enchainer(&self, points: &[[f64; 2]]) -> Option<bool> {
         let Some(&fin) = points.last() else { return Some(true) };
-        let mut route = vec![{ let w = self.etat().wpos; [w[0], w[1]] }];
+        let mut route = vec![{
+            let w = self.etat().wpos;
+            [w[0], w[1]]
+        }];
         route.extend(points);
         // `fait` : le tronçon en cours ; `parti` : le nombre de lignes envoyées
         let (mut fait, mut parti, mut bouge) = (0, 0, false);
@@ -429,7 +469,11 @@ impl Liaison {
                     immobile = Instant::now();
                     bouge |= parti > 0;
                 }
-                if parti == points.len() && e.mach == Machine::Idle && pres(fin) && (bouge || immobile.elapsed() > Duration::from_millis(1200)) {
+                if parti == points.len()
+                    && e.mach == Machine::Idle
+                    && pres(fin)
+                    && (bouge || immobile.elapsed() > Duration::from_millis(1200))
+                {
                     return Some(true);
                 }
                 if e.alarme.is_some() || immobile.elapsed() > Duration::from_secs(3) {
@@ -475,11 +519,18 @@ impl Liaison {
             let ok = match l.adresse() {
                 Some(adr) => envoyer_fichier(&adr, &port, &nom, &a.octets),
                 // pas de gSender : la machine simulée reçoit le fichier, et répond par « file:load »
-                None if l.simulee => l.vers.send(format!("42{}", json!([FICHIER_SIMULE, nom, crate::fichiers::latin1(&a.octets)]))).is_ok(),
+                None if l.simulee => l
+                    .vers
+                    .send(format!("42{}", json!([FICHIER_SIMULE, nom, crate::fichiers::latin1(&a.octets)])))
+                    .is_ok(),
                 None => false,
             };
             let ok = ok && l.attendre(8000, |e| e.empreinte == a.empreinte && e.fichier.as_deref() == Some(&nom));
-            l.etat().dire(if ok { format!("{nom} est chargé dans gSender.") } else { "gSender n’a pas chargé le fichier.".into() });
+            l.etat().dire(if ok {
+                format!("{nom} est chargé dans gSender.")
+            } else {
+                "gSender n’a pas chargé le fichier.".into()
+            });
         });
     }
     pub fn demarrer(&self) {
@@ -563,7 +614,9 @@ impl Prise {
             let t = self.file.try_recv().ok()?;
             // « 42 » : un événement socket.io ; un numéro peut suivre, quand une réponse est attendue
             let Some(corps) = t.strip_prefix("42") else { continue };
-            if let Ok(v @ Value::Array(_)) = serde_json::from_str(corps.trim_start_matches(|c: char| c.is_ascii_digit())) {
+            if let Ok(v @ Value::Array(_)) =
+                serde_json::from_str(corps.trim_start_matches(|c: char| c.is_ascii_digit()))
+            {
                 return Some(v);
             }
         }
@@ -625,7 +678,9 @@ fn ligne_jog(d: [f64; 3]) -> String {
 }
 /// gSender lit le nom comme du latin-1. Un guillemet ou un retour à la ligne couperait l'envoi.
 fn nom_envoye(n: &str) -> String {
-    n.chars().map(|c| if matches!(c, '"' | '\\' | '%') || c.is_control() || c as u32 > 0xFF { '_' } else { c }).collect()
+    n.chars()
+        .map(|c| if matches!(c, '"' | '\\' | '%') || c.is_control() || c as u32 > 0xFF { '_' } else { c })
+        .collect()
 }
 fn corps(port: &str, nom: &str, octets: &[u8]) -> (String, Vec<u8>) {
     let mut n = 0u64;

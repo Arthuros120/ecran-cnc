@@ -1,0 +1,3 @@
+# Le style du dépôt : `cargo fmt --all` avant chaque commit, vérifié en CI.
+max_width = 120
+use_small_heuristics = "Max"

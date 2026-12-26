@@ -28,7 +28,14 @@ struct Cnc {
 
 pub fn tourner(prise: Prise) {
     let dire = |n: &str, a: Value| prise.emettre(n, a.as_array().map_or(&[], Vec::as_slice));
-    let mut c = Cnc { pos: [120.0, -60.0, -20.0], zero: [70.0, -120.0, -58.0], etat: "Idle", file: Default::default(), contact: false, pause: false };
+    let mut c = Cnc {
+        pos: [120.0, -60.0, -20.0],
+        zero: [70.0, -120.0, -58.0],
+        etat: "Idle",
+        file: Default::default(),
+        contact: false,
+        pause: false,
+    };
     {
         let mut e = prise.etat();
         (e.lien, e.port) = (true, Some("demo".into()));
@@ -36,11 +43,33 @@ pub fn tourner(prise: Prise) {
     let g = programme();
     dire("file:load", json!([g, g.len(), "Exemple.nc"]));
     let mut regl = serde_json::Map::new();
-    for (k, v) in [(20, "1"), (21, "1"), (22, "1"), (23, "1"), (24, "25"), (25, "500"), (27, "1"), (30, "12000"), (100, "800"), (101, "800"), (102, "800"), (110, "2000"), (111, "2000"), (112, "100"), (120, "50"), (121, "50"), (122, "10"), (130, "295"), (131, "166"), (132, "72")] {
+    for (k, v) in [
+        (20, "1"),
+        (21, "1"),
+        (22, "1"),
+        (23, "1"),
+        (24, "25"),
+        (25, "500"),
+        (27, "1"),
+        (30, "12000"),
+        (100, "800"),
+        (101, "800"),
+        (102, "800"),
+        (110, "2000"),
+        (111, "2000"),
+        (112, "100"),
+        (120, "50"),
+        (121, "50"),
+        (122, "10"),
+        (130, "295"),
+        (131, "166"),
+        (132, "72"),
+    ] {
         regl.insert(format!("${k}"), json!(v));
     }
     dire("controller:settings", json!(["Grbl", { "settings": regl }]));
-    let (mut debut, mut depuis_contact, mut lignes, mut dernier) = (None::<Instant>, None::<Instant>, 0.0, Instant::now());
+    let (mut debut, mut depuis_contact, mut lignes, mut dernier) =
+        (None::<Instant>, None::<Instant>, 0.0, Instant::now());
     let total = g.lines().count() as f64;
     loop {
         while let Some(v) = prise.recevoir() {
@@ -98,7 +127,10 @@ pub fn tourner(prise: Prise) {
             }
             let fini = lignes >= total;
             let ms = d.elapsed().as_millis() as f64;
-            dire("sender:status", json!([{"name":"Exemple.nc","total":total,"received":lignes.min(total).floor(),"startTime":1.0,"finishTime":if fini { ms } else { 0.0 },"timeRunning":ms,"remainingTime":45.0*(1.0-lignes/total),"estimatedTime":45}]));
+            dire(
+                "sender:status",
+                json!([{"name":"Exemple.nc","total":total,"received":lignes.min(total).floor(),"startTime":1.0,"finishTime":if fini { ms } else { 0.0 },"timeRunning":ms,"remainingTime":45.0*(1.0-lignes/total),"estimatedTime":45}]),
+            );
             if fini {
                 debut = None;
                 dire("workflow:state", json!(["idle"]));
@@ -108,7 +140,10 @@ pub fn tourner(prise: Prise) {
             c.avancer(dt, &dire);
         }
         // la cale touche la fraise toute seule pendant l'essai du contact
-        let essai = { let e = prise.etat(); e.fait == 4 && e.essai_contact < 2 };
+        let essai = {
+            let e = prise.etat();
+            e.fait == 4 && e.essai_contact < 2
+        };
         let t = *depuis_contact.get_or_insert_with(Instant::now);
         if !essai {
             depuis_contact = None;
@@ -121,7 +156,10 @@ pub fn tourner(prise: Prise) {
         };
         let w = [0, 1, 2].map(|i| c.pos[i] - c.zero[i]);
         let xyz = |p: [f64; 3]| json!({"x":p[0],"y":p[1],"z":p[2]});
-        dire("controller:state", json!(["Grbl", {"status":{"activeState":nom,"subState":0,"mpos":xyz(c.pos),"wpos":xyz(w),"wco":xyz(c.zero),"probeActive":c.contact,"alarmCode":6}}]));
+        dire(
+            "controller:state",
+            json!(["Grbl", {"status":{"activeState":nom,"subState":0,"mpos":xyz(c.pos),"wpos":xyz(w),"wco":xyz(c.zero),"probeActive":c.contact,"alarmCode":6}}]),
+        );
         prise.etat().verifier_palpage();
         std::thread::sleep(Duration::from_millis(60));
     }
@@ -169,7 +207,8 @@ impl Cnc {
         } else if let Some(j) = g.strip_prefix("$J=G21G91") {
             for (i, axe) in ['X', 'Y', 'Z'].into_iter().enumerate() {
                 let Some((_, v)) = j.split_once(axe) else { continue };
-                but[i] += v.split(|c: char| c.is_ascii_uppercase()).next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                but[i] +=
+                    v.split(|c: char| c.is_ascii_uppercase()).next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
                 if but[i] < COURSES[i].0 || but[i] > COURSES[i].1 {
                     return dire("error", json!([{"type":"ERROR","code":15}]));
                 }

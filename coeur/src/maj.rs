@@ -79,7 +79,9 @@ impl Maj {
         self.mettre(Suivi::Installe);
         let m = self.clone();
         std::thread::spawn(move || {
-            let r = racine().ok_or("Cette copie n’a pas été installée : mise à jour impossible.").and_then(|r| installer(&r, &version, &url, &sha256));
+            let r = racine()
+                .ok_or("Cette copie n’a pas été installée : mise à jour impossible.")
+                .and_then(|r| installer(&r, &version, &url, &sha256));
             m.mettre(match r {
                 Ok(()) => Suivi::Prete(version),
                 Err(e) => Suivi::Echec(e.into()),
@@ -89,7 +91,11 @@ impl Maj {
 }
 
 fn agent(secondes: u64) -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(secondes))).user_agent("ecran-cnc").build().new_agent()
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(secondes)))
+        .user_agent("ecran-cnc")
+        .build()
+        .new_agent()
 }
 
 fn derniere() -> Result<Suivi, &'static str> {
@@ -97,12 +103,19 @@ fn derniere() -> Result<Suivi, &'static str> {
         Err(ureq::Error::StatusCode(404)) => return Ok(Suivi::AJour), // aucune version publiée
         r => r.map_err(|_| "Pas de réponse de GitHub.")?,
     };
-    let v: Value = r.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or("Réponse de GitHub illisible.")?;
+    let v: Value = r
+        .body_mut()
+        .read_to_string()
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or("Réponse de GitHub illisible.")?;
     let s = choisir(&v, VERSION, &cible())?;
     // déjà essayée ici et revenue en arrière : attendre la suivante
     let refusee = racine().and_then(|r| std::fs::read_to_string(r.join("refusee")).ok());
     match &s {
-        Suivi::Disponible { version, .. } if refusee.as_deref().map(str::trim) == Some(version) => Err("La dernière version ne marche pas ici, l’ancienne est gardée."),
+        Suivi::Disponible { version, .. } if refusee.as_deref().map(str::trim) == Some(version) => {
+            Err("La dernière version ne marche pas ici, l’ancienne est gardée.")
+        }
         _ => Ok(s),
     }
 }
@@ -112,8 +125,15 @@ fn choisir(v: &Value, ici: &str, cible: &str) -> Result<Suivi, &'static str> {
     if Some(neuve) <= numero(ici) {
         return Ok(Suivi::AJour);
     }
-    let a = v["assets"].as_array().and_then(|l| l.iter().find(|a| a["name"] == cible)).ok_or("Pas de version pour cette machine.")?;
-    let sha256 = a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).filter(|d| d.len() == 64).ok_or("Empreinte absente.")?;
+    let a = v["assets"]
+        .as_array()
+        .and_then(|l| l.iter().find(|a| a["name"] == cible))
+        .ok_or("Pas de version pour cette machine.")?;
+    let sha256 = a["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|d| d.len() == 64)
+        .ok_or("Empreinte absente.")?;
     let url = a["browser_download_url"].as_str().ok_or("Fichier absent.")?;
     Ok(Suivi::Disponible { version, url: url.into(), sha256: sha256.to_lowercase() })
 }
@@ -121,7 +141,15 @@ fn choisir(v: &Value, ici: &str, cible: &str) -> Result<Suivi, &'static str> {
 fn installer(racine: &Path, version: &str, url: &str, sha256: &str) -> Result<(), &'static str> {
     let ecriture = |_| "Écriture impossible sur la carte SD.";
     let mut octets = Vec::new();
-    agent(600).get(url).call().map_err(|_| "Téléchargement interrompu.")?.body_mut().as_reader().take(80 << 20).read_to_end(&mut octets).map_err(|_| "Téléchargement interrompu.")?;
+    agent(600)
+        .get(url)
+        .call()
+        .map_err(|_| "Téléchargement interrompu.")?
+        .body_mut()
+        .as_reader()
+        .take(80 << 20)
+        .read_to_end(&mut octets)
+        .map_err(|_| "Téléchargement interrompu.")?;
     let empreinte: String = Sha256::digest(&octets).iter().map(|b| format!("{b:02x}")).collect();
     if empreinte != sha256 {
         return Err("Fichier abîmé : rien n’a été changé.");
@@ -135,7 +163,10 @@ fn installer(racine: &Path, version: &str, url: &str, sha256: &str) -> Result<()
     std::fs::File::open(&tmp).and_then(|f| f.sync_all()).map_err(ecriture)?;
     std::fs::rename(&tmp, &exe).map_err(ecriture)?;
     // la nouvelle version doit au moins s'exécuter ici et donner son numéro
-    let dit = std::process::Command::new(&exe).arg("--version").output().map_err(|_| "La nouvelle version ne démarre pas.")?;
+    let dit = std::process::Command::new(&exe)
+        .arg("--version")
+        .output()
+        .map_err(|_| "La nouvelle version ne démarre pas.")?;
     if String::from_utf8_lossy(&dit.stdout).trim() != version {
         return Err("La nouvelle version ne démarre pas.");
     }
@@ -175,7 +206,10 @@ fn ranger(racine: &Path) {
     for v in l.flatten() {
         let numero_seul = v.file_name().to_str().is_some_and(|n| numero(n).is_some());
         // jamais à travers un lien, jamais autre chose qu'un dossier de version
-        if numero_seul && v.file_type().is_ok_and(|t| t.is_dir()) && v.path().canonicalize().is_ok_and(|c| !gardees.contains(&c)) {
+        if numero_seul
+            && v.file_type().is_ok_and(|t| t.is_dir())
+            && v.path().canonicalize().is_ok_and(|c| !gardees.contains(&c))
+        {
             let _ = std::fs::remove_dir_all(v.path());
         }
     }
@@ -215,7 +249,12 @@ mod essais {
         assert_eq!(choisir(&v, "2.1.0", "ecran-cnc-linux-aarch64"), Ok(Suivi::AJour));
         assert_eq!(choisir(&v, "10.0.0", "ecran-cnc-linux-aarch64"), Ok(Suivi::AJour));
         assert!(choisir(&v, "2.0.0", "ecran-cnc-linux-arm").is_err());
-        assert!(choisir(&json!({"tag_name":"v3.0.0","assets":[{"name":"c","browser_download_url":"u"}]}), "2.0.0", "c").is_err());
+        assert!(choisir(
+            &json!({"tag_name":"v3.0.0","assets":[{"name":"c","browser_download_url":"u"}]}),
+            "2.0.0",
+            "c"
+        )
+        .is_err());
         assert_eq!(numero("v1.2"), None);
     }
     #[test]
@@ -227,7 +266,10 @@ mod essais {
             std::fs::create_dir_all(d.join("versions").join(v)).unwrap();
         }
         let reste = || {
-            let mut l: Vec<_> = std::fs::read_dir(d.join("versions")).unwrap().map(|x| x.unwrap().file_name().into_string().unwrap()).collect();
+            let mut l: Vec<_> = std::fs::read_dir(d.join("versions"))
+                .unwrap()
+                .map(|x| x.unwrap().file_name().into_string().unwrap())
+                .collect();
             l.sort();
             l
         };

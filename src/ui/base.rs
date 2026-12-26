@@ -1,6 +1,8 @@
 //! Couleurs, textes et boutons. Tout est placé sur un écran de 800 x 480.
 
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Id, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
+use eframe::egui::{
+    self, pos2, vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Id, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
+};
 use std::sync::Arc;
 
 const fn c(v: u32) -> Color32 {
@@ -98,7 +100,12 @@ impl Toile<'_> {
         self.ui.painter().rect_filled(q.translate(self.o), CornerRadius::same(rayon), c);
     }
     pub fn cadre(&self, q: Rect, c: Color32, e: f32, rayon: u8) {
-        self.ui.painter().rect_stroke(q.translate(self.o), CornerRadius::same(rayon), Stroke::new(e, c), StrokeKind::Inside);
+        self.ui.painter().rect_stroke(
+            q.translate(self.o),
+            CornerRadius::same(rayon),
+            Stroke::new(e, c),
+            StrokeKind::Inside,
+        );
     }
     pub fn forme(&self, s: Shape) {
         let mut s = s;
@@ -134,7 +141,16 @@ impl Toile<'_> {
     pub fn texte(&self, x: f32, y: f32, l: f32, t: &str, p: P, taille: f32, interligne: f32, c: Color32) -> f32 {
         let mut j = egui::text::LayoutJob::default();
         j.wrap.max_width = l;
-        j.append(t, 0.0, egui::TextFormat { font_id: police(p, taille), color: c, line_height: Some(interligne), ..Default::default() });
+        j.append(
+            t,
+            0.0,
+            egui::TextFormat {
+                font_id: police(p, taille),
+                color: c,
+                line_height: Some(interligne),
+                ..Default::default()
+            },
+        );
         let g = self.ui.painter().layout_job(j);
         let h = g.size().y;
         self.ui.painter().galley(pos2(x, y) + self.o, g, c);
@@ -143,7 +159,11 @@ impl Toile<'_> {
     pub fn hauteur(&self, l: f32, t: &str, p: P, taille: f32, interligne: f32) -> f32 {
         let mut j = egui::text::LayoutJob::default();
         j.wrap.max_width = l;
-        j.append(t, 0.0, egui::TextFormat { font_id: police(p, taille), line_height: Some(interligne), ..Default::default() });
+        j.append(
+            t,
+            0.0,
+            egui::TextFormat { font_id: police(p, taille), line_height: Some(interligne), ..Default::default() },
+        );
         self.ui.painter().layout_job(j).size().y
     }
     pub fn titre(&self, x: f32, y: f32, t: &str, taille: f32, c: Color32) {
@@ -152,7 +172,11 @@ impl Toile<'_> {
     }
 
     fn zone(&mut self, id: &str, q: Rect, actif: bool) -> egui::Response {
-        let r = self.ui.interact(q.translate(self.o), Id::unique(id), if actif { Sense::click_and_drag() } else { Sense::hover() });
+        let r = self.ui.interact(
+            q.translate(self.o),
+            Id::unique(id),
+            if actif { Sense::click_and_drag() } else { Sense::hover() },
+        );
         super::essai::bouton(id, r.rect, actif);
         r
     }
@@ -160,7 +184,8 @@ impl Toile<'_> {
     pub fn touche(&mut self, id: &str, q: Rect, actif: bool) -> (bool, bool) {
         let r = self.zone(id, q, actif);
         // la dernière position connue : un doigt levé n'en a plus
-        let dedans = self.ui.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos())).is_none_or(|p| r.rect.contains(p));
+        let dedans =
+            self.ui.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos())).is_none_or(|p| r.rect.contains(p));
         let relache = self.ui.input(|i| i.pointer.any_released());
         let suivi = Id::unique((id, "enfonce"));
         let tenu = r.is_pointer_button_down_on();
@@ -173,7 +198,9 @@ impl Toile<'_> {
     pub fn appui_ou(&mut self, id: &str, q: Rect) -> (Option<egui::Pos2>, Option<egui::Pos2>) {
         let r = self.zone(id, q, true);
         let cle = Id::unique((id, "parti"));
-        let (ou, appuye) = self.ui.input(|i| (i.pointer.press_origin().or(i.pointer.interact_pos()).or(i.pointer.latest_pos()), i.pointer.any_down()));
+        let (ou, appuye) = self.ui.input(|i| {
+            (i.pointer.press_origin().or(i.pointer.interact_pos()).or(i.pointer.latest_pos()), i.pointer.any_down())
+        });
         let ou = ou.map(|p| p - self.o);
         let tenu = r.is_pointer_button_down_on();
         let deja = self.ui.data(|d| d.get_temp::<bool>(cle)).unwrap_or(false);
@@ -192,7 +219,11 @@ impl Toile<'_> {
         oui
     }
     fn fond_bouton(&self, q: Rect, s: Style, tenu: bool) {
-        let f = if tenu { s.fond.lerp_to_gamma(if s.fond.intensity() > 0.5 { ENCRE } else { BLANC }, 0.14) } else { s.fond };
+        let f = if tenu {
+            s.fond.lerp_to_gamma(if s.fond.intensity() > 0.5 { ENCRE } else { BLANC }, 0.14)
+        } else {
+            s.fond
+        };
         self.aplat(q, f, 11);
         if let Some(b) = s.bord {
             self.cadre(q, b, 3.0, 11);
@@ -203,10 +234,28 @@ impl Toile<'_> {
         let n = t.lines().count() as f32;
         let bas = if aide.is_some() { 13.0 } else { 0.0 };
         for (i, l) in t.lines().enumerate() {
-            self.ligne(m.x, m.y - bas + (i as f32 - (n - 1.0) / 2.0) * s.taille * 1.15, Align2::CENTER_CENTER, l, P::Gras, s.taille, s.texte, q.width() - 12.0);
+            self.ligne(
+                m.x,
+                m.y - bas + (i as f32 - (n - 1.0) / 2.0) * s.taille * 1.15,
+                Align2::CENTER_CENTER,
+                l,
+                P::Gras,
+                s.taille,
+                s.texte,
+                q.width() - 12.0,
+            );
         }
         if let Some(a) = aide {
-            self.ligne(m.x, m.y + s.taille * 0.62 + 2.0, Align2::CENTER_CENTER, a, P::Moyen, 20.0, s.texte, q.width() - 12.0);
+            self.ligne(
+                m.x,
+                m.y + s.taille * 0.62 + 2.0,
+                Align2::CENTER_CENTER,
+                a,
+                P::Moyen,
+                20.0,
+                s.texte,
+                q.width() - 12.0,
+            );
         }
     }
     /// Vrai une seule fois, quand le doigt est resté `duree` secondes sur le bouton.

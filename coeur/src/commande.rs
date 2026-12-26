@@ -50,7 +50,10 @@ pub enum Commande {
     Couper,
 
     // ---------- limites de course ----------
-    Calibrer { axe: usize, a_l_oeil: bool },
+    Calibrer {
+        axe: usize,
+        a_l_oeil: bool,
+    },
     /// Coche ou décoche « j'ai vérifié ».
     CocherVerification,
     Mesurer,

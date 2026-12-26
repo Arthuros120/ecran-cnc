@@ -28,7 +28,9 @@ pub fn maison() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 pub fn chemin() -> PathBuf {
-    std::env::var_os("PARAMETRES_ECRAN_CNC").map(PathBuf::from).unwrap_or_else(|| maison().join(".config/ecran-cnc/parametres.json"))
+    std::env::var_os("PARAMETRES_ECRAN_CNC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| maison().join(".config/ecran-cnc/parametres.json"))
 }
 
 const CLES: [&str; 8] = ["veille", "veille_3d", "anime", "maj_auto", "gsender", "camera", "contact", "dossiers"];
@@ -41,13 +43,18 @@ impl Parametres {
         self.ecrire_dans(&chemin())
     }
     pub fn dossiers_gcode(&self) -> Vec<PathBuf> {
-        if self.dossiers.is_empty() { vec![maison()] } else { self.dossiers.clone() }
+        if self.dossiers.is_empty() {
+            vec![maison()]
+        } else {
+            self.dossiers.clone()
+        }
     }
 
     /// Un fichier absent ou illisible donne les réglages par défaut.
     fn lire_de(p: &Path) -> Self {
         let lu = std::fs::read_to_string(p).ok();
-        let v: Value = lu.as_deref().and_then(|t| serde_json::from_str(t).ok()).filter(Value::is_object).unwrap_or_default();
+        let v: Value =
+            lu.as_deref().and_then(|t| serde_json::from_str(t).ok()).filter(Value::is_object).unwrap_or_default();
         let t = |c: &str| v[c].as_str().filter(|s| !s.is_empty()).map(String::from);
         let b = |c: &str| v[c].as_bool().unwrap_or(true);
         Parametres {
@@ -58,8 +65,19 @@ impl Parametres {
             gsender: t("gsender"),
             camera: t("camera"),
             contact: t("contact"),
-            dossiers: v["dossiers"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(PathBuf::from)).collect(),
-            autres: v.as_object().into_iter().flatten().filter(|(k, _)| !CLES.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            dossiers: v["dossiers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|d| d.as_str().map(PathBuf::from))
+                .collect(),
+            autres: v
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| !CLES.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
             illisible: lu.is_some() && !v.is_object(),
         }
     }
@@ -96,7 +114,8 @@ mod essais {
         a.ecrire_dans(&p).unwrap();
         assert_eq!(Parametres::lire_de(&p).veille, 30);
         // les réglages écrits à la main, même inconnus de cette version, survivent à un changement fait à l'écran
-        std::fs::write(&p, r#"{"contact": "Arthur", "camera": "http://pi:8889/cam", "futur": {"a": 1}, "veille": 2}"#).unwrap();
+        std::fs::write(&p, r#"{"contact": "Arthur", "camera": "http://pi:8889/cam", "futur": {"a": 1}, "veille": 2}"#)
+            .unwrap();
         let mut a = Parametres::lire_de(&p);
         a.anime = false;
         a.ecrire_dans(&p).unwrap();

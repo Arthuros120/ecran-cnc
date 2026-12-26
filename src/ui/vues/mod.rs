@@ -13,14 +13,14 @@ mod veille;
 
 use super::base::*;
 use super::{App, Page, CENTRE};
-use ecran_cnc_coeur::calibrage::Etape;
-use ecran_cnc_coeur::configs::{self, ecarts, quand, Resultat};
-use ecran_cnc_coeur::etat::{Etat, Flux, Machine, fr};
-use ecran_cnc_coeur::Commande;
-use ecran_cnc_coeur::gcode::Fichier;
-use ecran_cnc_coeur::maj::{Suivi, REDEMARRER, VERSION};
 use crate::trois_d::Clip;
 use chrono::{Local, Timelike};
+use ecran_cnc_coeur::calibrage::Etape;
+use ecran_cnc_coeur::configs::{self, ecarts, quand, Resultat};
+use ecran_cnc_coeur::etat::{fr, Etat, Flux, Machine};
+use ecran_cnc_coeur::gcode::Fichier;
+use ecran_cnc_coeur::maj::{Suivi, REDEMARRER, VERSION};
+use ecran_cnc_coeur::Commande;
 use eframe::egui::{pos2, vec2, Align2, Color32, Pos2, Rect, Shape, Stroke};
 use eframe::Frame;
 use std::sync::Arc;
@@ -40,7 +40,11 @@ const REPRENDRE: Style = style(VERT, BLANC, 36.0).jauge(VERT_NUIT);
 const ARRETER: Style = style(BLANC, ROUGE_TEXTE, 34.0).jauge(ROUGE_PALE);
 
 fn eteint(s: Style, actif: bool) -> Style {
-    if actif { s } else { Style { fond: Color32::from_rgb(0x5C, 0x82, 0xAC), texte: BLANC, bord: None, ..s } }
+    if actif {
+        s
+    } else {
+        Style { fond: Color32::from_rgb(0x5C, 0x82, 0xAC), texte: BLANC, bord: None, ..s }
+    }
 }
 fn heure() -> String {
     let h = Local::now();
@@ -53,7 +57,9 @@ fn part(t: &Toile, m: Pos2, axe: f32, demi: f32, dedans: f32, dehors: f32, c: Co
     const ECART: f32 = 2.5;
     let bord = |r: f32| demi - ((ECART + RAYON) / r).asin();
     let mut p = Vec::new();
-    let mut arc = |centre: Pos2, r: f32, a: f32, b: f32, n: usize| p.extend((0..=n).map(|i| centre + Vec2::angled(a + (b - a) * i as f32 / n as f32) * r));
+    let mut arc = |centre: Pos2, r: f32, a: f32, b: f32, n: usize| {
+        p.extend((0..=n).map(|i| centre + Vec2::angled(a + (b - a) * i as f32 / n as f32) * r))
+    };
     let (re, ri) = (dehors - RAYON, dedans + RAYON);
     let (ae, ai) = (bord(re), bord(ri));
     let droit = std::f32::consts::FRAC_PI_2;
@@ -77,7 +83,11 @@ fn part(t: &Toile, m: Pos2, axe: f32, demi: f32, dedans: f32, dehors: f32, c: Co
 /// Une pointe de flèche pleine, tournée vers `u`.
 fn fleche(t: &Toile, m: Pos2, u: eframe::egui::Vec2, k: f32, c: Color32) {
     let v = u.rot90();
-    t.forme(Shape::convex_polygon(vec![m + u * k, m - u * k * 0.5 + v * k * 0.8, m - u * k * 0.5 - v * k * 0.8], c, Stroke::NONE));
+    t.forme(Shape::convex_polygon(
+        vec![m + u * k, m - u * k * 0.5 + v * k * 0.8, m - u * k * 0.5 - v * k * 0.8],
+        c,
+        Stroke::NONE,
+    ));
 }
 /// Date d'un fichier, dite simplement.
 fn age(d: std::time::SystemTime) -> String {
@@ -115,13 +125,23 @@ enum Icone {
 fn icone(t: &Toile, i: Icone, m: Pos2, c: Color32) {
     let s = Stroke::new(3.2, c);
     let l = |p: &[(f32, f32)]| t.forme(Shape::line(p.iter().map(|&(x, y)| m + vec2(x, y)).collect(), s));
-    let cercle = |x: f32, y: f32, r: f32, plein: bool| t.forme(if plein { Shape::circle_filled(m + vec2(x, y), r, c) } else { Shape::circle_stroke(m + vec2(x, y), r, s) });
+    let cercle = |x: f32, y: f32, r: f32, plein: bool| {
+        t.forme(if plein {
+            Shape::circle_filled(m + vec2(x, y), r, c)
+        } else {
+            Shape::circle_stroke(m + vec2(x, y), r, s)
+        })
+    };
     match i {
         Icone::Croix => {
             l(&[(-16., 0.), (16., 0.)]);
             l(&[(0., -16.), (0., 16.)]);
             for (a, b) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
-                l(&[(16. * a - 5. * a - 5. * b, 16. * b - 5. * b - 5. * a), (16. * a, 16. * b), (16. * a - 5. * a + 5. * b, 16. * b - 5. * b + 5. * a)]);
+                l(&[
+                    (16. * a - 5. * a - 5. * b, 16. * b - 5. * b - 5. * a),
+                    (16. * a, 16. * b),
+                    (16. * a - 5. * a + 5. * b, 16. * b - 5. * b + 5. * a),
+                ]);
             }
         }
         Icone::Haut => {
@@ -162,7 +182,11 @@ impl App {
         // le téléphone et les paramètres servent aussi quand la CNC est éteinte
         let annexe = matches!(self.page, Page::Telephone | Page::Parametres) && e.alarme.is_none();
         if !e.lien && !annexe {
-            return self.vue_absente(t, "gSender ne répond pas", "Si la machine tourne, utilisez l’arrêt d’urgence. Sinon, relancez gSender.");
+            return self.vue_absente(
+                t,
+                "gSender ne répond pas",
+                "Si la machine tourne, utilisez l’arrêt d’urgence. Sinon, relancez gSender.",
+            );
         }
         if e.port.is_none() && !annexe {
             return self.vue_deconnectee(t, e);

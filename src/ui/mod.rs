@@ -7,14 +7,14 @@ mod essai;
 mod limites;
 mod vues;
 
+use crate::trois_d::{Atelier, Clip};
+use base::*;
 use ecran_cnc_coeur::configs::{self, Config, Version};
 use ecran_cnc_coeur::etat::{Etat, Reglages};
 use ecran_cnc_coeur::fichiers::Explorateur;
 use ecran_cnc_coeur::maj::{Maj, Suivi, REDEMARRER};
 use ecran_cnc_coeur::reglages::Parametres;
 use ecran_cnc_coeur::{Coeur, Commande, Reveil};
-use crate::trois_d::{Atelier, Clip};
-use base::*;
 use eframe::egui::{self, Align2, Rect, TextureId};
 use std::time::{Duration, Instant};
 
@@ -78,9 +78,12 @@ impl App {
         let p = Parametres::lire();
         let reveil = {
             let ctx = ctx.clone();
-            Reveil::new(move |delai| if delai.is_zero() { ctx.request_repaint() } else { ctx.request_repaint_after(delai) })
+            Reveil::new(
+                move |delai| if delai.is_zero() { ctx.request_repaint() } else { ctx.request_repaint_after(delai) },
+            )
         };
-        let atelier = cc.gl.clone().and_then(|gl| Atelier::new(gl).map_err(|e| eprintln!("3D indisponible : {e}")).ok());
+        let atelier =
+            cc.gl.clone().and_then(|gl| Atelier::new(gl).map_err(|e| eprintln!("3D indisponible : {e}")).ok());
         App {
             coeur: if demo { Coeur::demo(reveil.clone()) } else { Coeur::ouvrir(p.gsender.clone(), reveil.clone()) },
             p,
@@ -142,7 +145,14 @@ impl App {
     }
 
     /// Une scène 3D à la taille voulue. `None` si la 3D n'est pas disponible.
-    fn scene(&mut self, f: &mut eframe::Frame, ctx: &egui::Context, clip: Clip, q: Rect, e: &Etat) -> Option<TextureId> {
+    fn scene(
+        &mut self,
+        f: &mut eframe::Frame,
+        ctx: &egui::Context,
+        clip: Clip,
+        q: Rect,
+        e: &Etat,
+    ) -> Option<TextureId> {
         let ppp = ctx.pixels_per_point();
         let taille = [(q.width() * ppp).round() as i32, (q.height() * ppp).round() as i32];
         let t = ctx.input(|i| i.time) as f32;
@@ -163,7 +173,11 @@ impl App {
         if touche {
             self.touche = Instant::now();
         }
-        let occupee = e.usine() || !e.mach.au_repos() || e.home_en_cours.is_some() || e.palpage.is_some() || e.calibrage.is_some();
+        let occupee = e.usine()
+            || !e.mach.au_repos()
+            || e.home_en_cours.is_some()
+            || e.palpage.is_some()
+            || e.calibrage.is_some();
         if occupee {
             self.touche = Instant::now();
             self.veille = None;
@@ -211,7 +225,9 @@ impl App {
 
 /// Position de chaque axe, de 0 à 1. Le Home est à gauche, au fond, en haut.
 fn position(e: &Etat) -> [f32; 3] {
-    let course = |k: u32, d: f64| e.reglages.as_ref().and_then(|r| r.get(&k)?.parse::<f64>().ok()).filter(|v| *v > 1.0).unwrap_or(d);
+    let course = |k: u32, d: f64| {
+        e.reglages.as_ref().and_then(|r| r.get(&k)?.parse::<f64>().ok()).filter(|v| *v > 1.0).unwrap_or(d)
+    };
     let f = |i: usize, k: u32, d: f64| (e.mpos[i].abs() / course(k, d)).clamp(0.0, 1.0) as f32;
     [f(0, 130, 295.0), 1.0 - f(1, 131, 166.0), 1.0 - f(2, 132, 72.0)]
 }

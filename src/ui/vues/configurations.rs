@@ -4,7 +4,16 @@ use super::*;
 
 impl App {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn tableau(t: &Toile, x: f32, y: f32, l: f32, lignes: &[[String; 3]], max: usize, c: Color32, doux: Color32) -> f32 {
+    pub(super) fn tableau(
+        t: &Toile,
+        x: f32,
+        y: f32,
+        l: f32,
+        lignes: &[[String; 3]],
+        max: usize,
+        c: Color32,
+        doux: Color32,
+    ) -> f32 {
         let mut y = y;
         for [n, a, b] in lignes.iter().take(max) {
             t.ligne(x, y, HAUT, n, P::Moyen, 20.0, c, l - 190.0);
@@ -26,25 +35,62 @@ impl App {
         if let Some((c, vu)) = self.configs.fige.clone() {
             t.aplat(PLEIN, JAUNE, 0);
             let l = der.as_ref().map(|d| ecarts(&d.config, &c)).unwrap_or_default();
-            t.titre(24.0, 20.0, &format!("Enregistrer la version {}\u{a0}?", der.as_ref().map_or(1, |d| d.numero + 1)), 36.0, ENCRE);
-            let sous = der.as_ref().map_or(format!("Première version\u{a0}: {} réglages et le zéro de la pièce.", c.reglages.len()), |d| format!("{} depuis la version {}", compte(l.len()), d.numero));
+            t.titre(
+                24.0,
+                20.0,
+                &format!("Enregistrer la version {}\u{a0}?", der.as_ref().map_or(1, |d| d.numero + 1)),
+                36.0,
+                ENCRE,
+            );
+            let sous = der.as_ref().map_or(
+                format!("Première version\u{a0}: {} réglages et le zéro de la pièce.", c.reglages.len()),
+                |d| format!("{} depuis la version {}", compte(l.len()), d.numero),
+            );
             t.ligne(24.0, 70.0, HAUT, &sous, P::Demi, 21.0, ENCRE, 750.0);
             Self::tableau(t, 24.0, 108.0, 752.0, &l, 4, ENCRE, Color32::from_rgb(0x4A, 0x36, 0x00));
             let q = r(24.0, 264.0, 752.0, 72.0);
             let (oui, _) = t.touche("J’ai vérifié", q, true);
             t.aplat(q, BLANC, 11);
             t.rond(58.0, 300.0, vu, ENCRE);
-            t.ligne(86.0, 300.0, GAUCHE, "J’ai vérifié ces valeurs, la CNC marche bien avec.", P::Demi, 22.0, ENCRE, 670.0);
+            t.ligne(
+                86.0,
+                300.0,
+                GAUCHE,
+                "J’ai vérifié ces valeurs, la CNC marche bien avec.",
+                P::Demi,
+                22.0,
+                ENCRE,
+                670.0,
+            );
             if oui {
                 self.configs.fige.as_mut().unwrap().1 = !vu;
             }
-            if t.bouton("Annuler", r(24.0, 352.0, 220.0, 104.0), "Annuler", style(Color32::TRANSPARENT, ENCRE, 28.0).bord(ENCRE), true) {
+            if t.bouton(
+                "Annuler",
+                r(24.0, 352.0, 220.0, 104.0),
+                "Annuler",
+                style(Color32::TRANSPARENT, ENCRE, 28.0).bord(ENCRE),
+                true,
+            ) {
                 self.configs.fige = None;
             }
-            let s = if vu { style(VERT, BLANC, 28.0).jauge(VERT_NUIT) } else { style(Color32::from_rgb(0xD9, 0xA0, 0x28), ENCRE, 28.0) };
-            if t.tenir("Enregistrer 3 s", r(260.0, 352.0, 516.0, 104.0), "Enregistrer", if vu { "Maintenir 3 secondes" } else { "Cochez d’abord la ligne" }, s, 3.0, vu) {
+            let s = if vu {
+                style(VERT, BLANC, 28.0).jauge(VERT_NUIT)
+            } else {
+                style(Color32::from_rgb(0xD9, 0xA0, 0x28), ENCRE, 28.0)
+            };
+            if t.tenir(
+                "Enregistrer 3 s",
+                r(260.0, 352.0, 516.0, 104.0),
+                "Enregistrer",
+                if vu { "Maintenir 3 secondes" } else { "Cochez d’abord la ligne" },
+                s,
+                3.0,
+                vu,
+            ) {
                 self.configs.fige = None;
-                let r = configs::enregistrer(&configs::dossier(), &c, &Local::now().format("%Y-%m-%dT%H:%M").to_string());
+                let r =
+                    configs::enregistrer(&configs::dossier(), &c, &Local::now().format("%Y-%m-%dT%H:%M").to_string());
                 let dit = match r {
                     Ok(Resultat::Enregistree(n)) => format!("Version {n} enregistrée."),
                     Ok(Resultat::DejaLa) => "Cette configuration est déjà enregistrée.".into(),
@@ -66,9 +112,25 @@ impl App {
         };
         let n = self.configs.versions.len();
         let pages = n.div_ceil(3).max(1);
-        let etat = if act.is_none() { "Machine occupée".into() } else if der.is_none() { "À enregistrer".into() } else if modif.is_empty() { "Enregistrée".into() } else { "Modifiée".to_string() };
+        let etat = if act.is_none() {
+            "Machine occupée".into()
+        } else if der.is_none() {
+            "À enregistrer".into()
+        } else if modif.is_empty() {
+            "Enregistrée".into()
+        } else {
+            "Modifiée".to_string()
+        };
         let mut lignes = vec![(0, "Actuelle".to_string(), etat)];
-        lignes.extend(self.configs.versions.iter().rev().skip(self.configs.page * 3).take(3).map(|v| (v.numero, format!("Version {}", v.numero), quand(&v.date))));
+        lignes.extend(
+            self.configs
+                .versions
+                .iter()
+                .rev()
+                .skip(self.configs.page * 3)
+                .take(3)
+                .map(|v| (v.numero, format!("Version {}", v.numero), quand(&v.date))),
+        );
         for (i, (num, a, b)) in lignes.into_iter().enumerate() {
             let q = r(24.0, 92.0 + 78.0 * i as f32, 232.0, 70.0);
             let choisi = self.configs.vue == num;
@@ -81,8 +143,17 @@ impl App {
             }
         }
         if pages > 1 {
-            for (nom, x, d, ok) in [("Récentes", 24.0, -1isize, self.configs.page > 0), ("Anciennes", 144.0, 1, self.configs.page + 1 < pages)] {
-                if t.bouton(nom, r(x, 404.0, 112.0, 52.0), nom, if ok { style(ENCRE, BLANC, 19.0) } else { style(ETEINT, GRIS, 19.0) }, ok) {
+            for (nom, x, d, ok) in [
+                ("Récentes", 24.0, -1isize, self.configs.page > 0),
+                ("Anciennes", 144.0, 1, self.configs.page + 1 < pages),
+            ] {
+                if t.bouton(
+                    nom,
+                    r(x, 404.0, 112.0, 52.0),
+                    nom,
+                    if ok { style(ENCRE, BLANC, 19.0) } else { style(ETEINT, GRIS, 19.0) },
+                    ok,
+                ) {
                     self.configs.page = (self.configs.page as isize + d) as usize;
                 }
             }
@@ -101,7 +172,11 @@ impl App {
             t.ligne(x, 158.0, GAUCHE, s, P::Demi, 21.0, BLANC, l);
             let d = d.unwrap_or_default();
             Self::tableau(t, x, 180.0, l, &d, 4, BLANC, doux);
-            let zero = if d.iter().any(|x| x[0].starts_with("Zéro")) { " Le zéro de la pièce, lui, se refait à la main." } else { "" };
+            let zero = if d.iter().any(|x| x[0].starts_with("Zéro")) {
+                " Le zéro de la pièce, lui, se refait à la main."
+            } else {
+                ""
+            };
             let aide = format!("Pour la remettre, dans gSender\u{a0}: Config, Import, puis le fichier {} du dossier configurations-cnc.{zero}", v.fichier);
             let h = t.hauteur(l, &aide, P::Moyen, 19.0, 25.0);
             t.texte(x, 444.0 - h, l, &aide, P::Moyen, 19.0, 25.0, BLANC);

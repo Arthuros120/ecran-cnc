@@ -178,7 +178,11 @@ fn axes(v: &Value) -> Option<[f64; 3]> {
 }
 pub fn fr(n: f64, d: usize) -> String {
     let s = format!("{n:.d$}");
-    let s = if s.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') { s.trim_start_matches('-').to_string() } else { s };
+    let s = if s.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') {
+        s.trim_start_matches('-').to_string()
+    } else {
+        s
+    };
     s.replace('.', ",").replace('-', "\u{2212}")
 }
 
@@ -290,7 +294,14 @@ impl Etat {
         let mut envoyer = Vec::new();
         match nom {
             "serialport:list" => {
-                let l = |i: usize, cnc| arg(i).as_array().into_iter().flatten().filter_map(move |p| Some(Peripherique { port: p["port"].as_str()?.into(), cnc })).collect::<Vec<_>>();
+                let l = |i: usize, cnc| {
+                    arg(i)
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(move |p| Some(Peripherique { port: p["port"].as_str()?.into(), cnc }))
+                        .collect::<Vec<_>>()
+                };
                 self.peripheriques = Some([l(0, true), l(1, false)].concat());
             }
             "serialport:close" => self.oublier_machine(),
@@ -303,19 +314,29 @@ impl Etat {
                 if c > 0.0 {
                     // $132 arrive en dernier : la liste est complète
                     self.course = Some(c);
-                    self.reglages = s.as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.strip_prefix('$')?.parse().ok()?, texte(v)?))).collect());
+                    self.reglages = s.as_object().map(|o| {
+                        o.iter().filter_map(|(k, v)| Some((k.strip_prefix('$')?.parse().ok()?, texte(v)?))).collect()
+                    });
                 }
             }
             "controller:state" => self.machine(&arg(1)["status"]),
             "homing:has-homed" => {
-                if vrai(arg(0)) && self.home_en_cours.is_none() && self.mach != Machine::Alarm && !self.home && !self.arret {
+                if vrai(arg(0))
+                    && self.home_en_cours.is_none()
+                    && self.mach != Machine::Alarm
+                    && !self.home
+                    && !self.arret
+                {
                     self.home = true;
                     self.fait = self.fait.max(1);
                 }
             }
             "serialport:read" => {
                 let l = arg(0).as_str().unwrap_or("").trim();
-                if l == "ok" && self.mach != Machine::Alarm && self.home_en_cours.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
+                if l == "ok"
+                    && self.mach != Machine::Alarm
+                    && self.home_en_cours.is_some_and(|t| t.elapsed() > Duration::from_millis(700))
+                {
                     self.home_en_cours = None;
                     self.home = true;
                     self.arret = false;
@@ -323,7 +344,11 @@ impl Etat {
                     // pendant le Home la carte ignore les demandes d'état ; gSender attendrait 5 s
                     envoyer.push(json!(["statusreport"]));
                 }
-                if let Some(z) = l.strip_prefix("[PRB:").and_then(|p| p.strip_suffix(":1]")).and_then(|p| p.split(',').nth(2)?.parse().ok()) {
+                if let Some(z) = l
+                    .strip_prefix("[PRB:")
+                    .and_then(|p| p.strip_suffix(":1]"))
+                    .and_then(|p| p.split(',').nth(2)?.parse().ok())
+                {
                     // palpage réussi, lancé d'ici ou depuis gSender
                     let p = self.palpage.get_or_insert_with(Default::default);
                     p.prb = Some(z);
@@ -383,7 +408,8 @@ impl Etat {
         let nouveau = Machine::lire(st["activeState"].as_str().unwrap_or(""));
         // Home lancé depuis une alarme : gSender répète parfois l'ancien état juste après le départ.
         // Une vraie alarme passe d'abord par « error », qui efface `home_en_cours`.
-        let perime = nouveau == Machine::Alarm && self.home_en_cours.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+        let perime =
+            nouveau == Machine::Alarm && self.home_en_cours.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
         let nouveau = if perime { Machine::Home } else { nouveau };
         let avant = std::mem::replace(&mut self.mach, nouveau);
         self.sous = num(&st["subState"]) as i64;
@@ -441,7 +467,11 @@ impl Etat {
             self.palpage = None;
             self.essai_contact = 0;
             self.fait = self.fait.min(4);
-            self.dire(format!("Zéro Z faux : cale comptée à {} mm au lieu de {}. Palpez depuis cet écran.", fr(cale, 1), fr(CALE, 1)));
+            self.dire(format!(
+                "Zéro Z faux : cale comptée à {} mm au lieu de {}. Palpez depuis cet écran.",
+                fr(cale, 1),
+                fr(CALE, 1)
+            ));
         }
     }
 
@@ -476,11 +506,15 @@ impl Etat {
     /// Texte à afficher, et vrai si le fichier descend trop bas.
     pub fn profondeur(&self) -> (String, bool) {
         let court = |n: f64| fr(n, 1).trim_end_matches(",0").to_string();
-        let Some(zmin) = self.contenu.zmin.filter(|_| self.fichier.is_some()) else { return ("Inconnue".into(), false) };
+        let Some(zmin) = self.contenu.zmin.filter(|_| self.fichier.is_some()) else {
+            return ("Inconnue".into(), false);
+        };
         let besoin = (-zmin).max(0.0);
         match self.reserve() {
             None => (format!("Il faut {} mm, à vérifier", court(besoin)), false),
-            Some(r) if besoin > r => (format!("Trop profond : il faut {} mm, il en reste {}", court(besoin), court(r)), true),
+            Some(r) if besoin > r => {
+                (format!("Trop profond : il faut {} mm, il en reste {}", court(besoin), court(r)), true)
+            }
             Some(r) => (format!("Il faut {} mm, il en reste {} : c’est bon", court(besoin), court(r)), false),
         }
     }
@@ -491,7 +525,8 @@ impl Etat {
     /// Vrai si un point, compté depuis le zéro pièce, dépasse la course X ou Y réglée dans la carte.
     pub fn hors_course(&self, points: &[[f64; 2]]) -> bool {
         let (Some(wco), Some(r)) = (self.wco, &self.reglages) else { return false };
-        let max = [130, 131].map(|k| r.get(&k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(f64::MAX));
+        let max =
+            [130, 131].map(|k| r.get(&k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(f64::MAX));
         points.iter().any(|p| (0..2).any(|i| (p[i] + wco[i]).abs() > max[i]))
     }
     pub fn empechement(&self) -> Option<&'static str> {
@@ -569,7 +604,10 @@ mod essais {
         assert!(e.arret && !e.home && e.fini.is_none());
         let mut e = pret();
         e.evenement("workflow:state", &[json!("running")]);
-        e.evenement("sender:status", &[json!({"name":"a.nc","total":10,"received":10,"startTime":1000,"finishTime":61000})]);
+        e.evenement(
+            "sender:status",
+            &[json!({"name":"a.nc","total":10,"received":10,"startTime":1000,"finishTime":61000})],
+        );
         e.evenement("workflow:state", &[json!("idle")]);
         assert_eq!(e.fini, Some(("a.nc".into(), 60000.0)));
         assert!(e.home);
@@ -578,7 +616,9 @@ mod essais {
     fn contact_avant_palpage() {
         let mut e = pret();
         e.fait = 4;
-        let c = |e: &mut Etat, p: bool| e.evenement("controller:state", &[json!("Grbl"), json!({"status":{"activeState":"Idle","probeActive":p}})]);
+        let c = |e: &mut Etat, p: bool| {
+            e.evenement("controller:state", &[json!("Grbl"), json!({"status":{"activeState":"Idle","probeActive":p}})])
+        };
         c(&mut e, false);
         assert_eq!(e.essai_contact, 0);
         c(&mut e, true);
@@ -618,7 +658,14 @@ mod essais {
     #[test]
     fn peripheriques() {
         let mut e = Etat::nouveau();
-        e.evenement("serialport:list", &[json!([{"port":"/dev/ttyUSB0","manufacturer":"1a86","inuse":false}]), json!([{"port":"/dev/ttyAMA0"}, {}]), json!([])]);
+        e.evenement(
+            "serialport:list",
+            &[
+                json!([{"port":"/dev/ttyUSB0","manufacturer":"1a86","inuse":false}]),
+                json!([{"port":"/dev/ttyAMA0"}, {}]),
+                json!([]),
+            ],
+        );
         let l = e.peripheriques.clone().unwrap();
         assert_eq!(l.iter().map(|p| (p.nom(), p.cnc)).collect::<Vec<_>>(), [("ttyUSB0", true), ("ttyAMA0", false)]);
         e.oublier_machine();
@@ -633,7 +680,11 @@ mod essais {
         assert!(!e.peut_contour());
         e.reglages = Some([(130, "295".into()), (131, "166".into())].into());
         e.wco = Some([10.0, -105.0, -60.0]);
-        assert!(!e.hors_course(&[[0.0, -61.0]]) && e.hors_course(&[[0.0, 0.0], [0.0, -64.0]]) && e.hors_course(&[[290.0, 0.0]]));
+        assert!(
+            !e.hors_course(&[[0.0, -61.0]])
+                && e.hors_course(&[[0.0, 0.0], [0.0, -64.0]])
+                && e.hors_course(&[[290.0, 0.0]])
+        );
         e.trajet = true;
         e.evenement("error", &[json!({"type": "ERROR", "code": 15})]);
         assert!(!e.trajet);
@@ -668,7 +719,9 @@ mod essais {
         // un état d'envoi inconnu compte comme un usinage : Démarrer reste bloqué
         e.evenement("workflow:state", &[json!("mystère")]);
         assert!(e.usine() && !e.libre());
-        assert!(Etat::default().mach == Machine::Inconnue && Etat::default().mach.au_repos() && !Etat::default().usine());
+        assert!(
+            Etat::default().mach == Machine::Inconnue && Etat::default().mach.au_repos() && !Etat::default().usine()
+        );
     }
     #[test]
     fn nombres() {
@@ -679,7 +732,9 @@ mod essais {
     /// Séquence relevée sur gSender : un vieil état « Alarm » arrive juste après le départ du Home.
     #[test]
     fn home_depuis_une_alarme() {
-        let etat = |e: &mut Etat, st: &str, code: Value| e.evenement("controller:state", &[json!("Grbl"), json!({"status": {"activeState": st, "alarmCode": code}})]);
+        let etat = |e: &mut Etat, st: &str, code: Value| {
+            e.evenement("controller:state", &[json!("Grbl"), json!({"status": {"activeState": st, "alarmCode": code}})])
+        };
         let depart = |e: &mut Etat| {
             etat(e, "Alarm", json!(1));
             etat(e, "Home", json!(1));

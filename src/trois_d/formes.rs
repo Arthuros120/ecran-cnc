@@ -30,7 +30,13 @@ pub fn boite(w: f32, h: f32, d: f32, r: f32) -> Forme {
     for axe in 0..3 {
         for s in [-1.0f32, 1.0] {
             let (u, v) = ((axe + 1) % 3, (axe + 2) % 3);
-            let pas = |i: usize, t: f32| if i <= k { -t + r * i as f32 / k as f32 } else { t - r + r * (i - k - 1) as f32 / k as f32 };
+            let pas = |i: usize, t: f32| {
+                if i <= k {
+                    -t + r * i as f32 / k as f32
+                } else {
+                    t - r + r * (i - k - 1) as f32 / k as f32
+                }
+            };
             let n = 2 * k + 2;
             let base = (f.sommets.len() / 6) as u32;
             for i in 0..n {
@@ -46,7 +52,11 @@ pub fn boite(w: f32, h: f32, d: f32, r: f32) -> Forme {
                 for j in 0..n as u32 - 1 {
                     let a = base + i * n as u32 + j;
                     let q = [a, a + n as u32, a + n as u32 + 1, a + 1];
-                    if s > 0.0 { f.carre(q[0], q[1], q[2], q[3]) } else { f.carre(q[0], q[3], q[2], q[1]) }
+                    if s > 0.0 {
+                        f.carre(q[0], q[1], q[2], q[3])
+                    } else {
+                        f.carre(q[0], q[3], q[2], q[1])
+                    }
                 }
             }
         }
@@ -86,7 +96,15 @@ pub fn cone(r: f32, h: f32) -> Forme {
 }
 /// Tore autour de Y.
 pub fn tore(grand: f32, petit: f32) -> Forme {
-    balayage(&(0..=48).map(|i| { let (s, c) = (i as f32 / 48.0 * TAU).sin_cos(); Vec3::new(grand * c, 0.0, grand * s) }).collect::<Vec<_>>(), petit)
+    balayage(
+        &(0..=48)
+            .map(|i| {
+                let (s, c) = (i as f32 / 48.0 * TAU).sin_cos();
+                Vec3::new(grand * c, 0.0, grand * s)
+            })
+            .collect::<Vec<_>>(),
+        petit,
+    )
 }
 /// Câble qui passe par les points donnés.
 pub fn cable(points: &[[f32; 3]], r: f32) -> Forme {
@@ -97,7 +115,12 @@ pub fn cable(points: &[[f32; 3]], r: f32) -> Forme {
         let (a, b, c, d) = (pt(i - 1), pt(i), pt(i + 1), pt(i + 2));
         for k in 0..10 {
             let t = k as f32 / 10.0;
-            ligne.push(0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * b - a - 3.0 * c + d) * t * t * t));
+            ligne.push(
+                0.5 * (2.0 * b
+                    + (c - a) * t
+                    + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
+                    + (3.0 * b - a - 3.0 * c + d) * t * t * t),
+            );
         }
     }
     ligne.push(p[p.len() - 1]);

@@ -62,7 +62,13 @@ impl App {
         }
         t.ligne(416.0, 330.0, GAUCHE, &infos.join(", "), P::Demi, 21.0, BLANC, 340.0);
         let deja = e.empreinte == a.empreinte && e.fichier.is_some();
-        let (texte, ok) = if deja { ("Déjà chargé", false) } else if !e.libre() { ("La machine bouge", false) } else { ("Charger", true) };
+        let (texte, ok) = if deja {
+            ("Déjà chargé", false)
+        } else if !e.libre() {
+            ("La machine bouge", false)
+        } else {
+            ("Charger", true)
+        };
         if t.bouton("Charger", r(416.0, 354.0, 340.0, 84.0), texte, eteint(style(BLANC, ENCRE, 30.0), ok), ok) {
             self.faire(Commande::Charger(a));
             self.page = Page::Accueil;

@@ -54,7 +54,8 @@ impl App {
         t.aplat(tout, ENCRE, 0);
 
         // le nom, aussi grand que possible
-        let large = |n: &str, p: P, taille: f32| t.ui.painter().layout_no_wrap(n.into(), police(p, taille), BLANC).size().x;
+        let large =
+            |n: &str, p: P, taille: f32| t.ui.painter().layout_no_wrap(n.into(), police(p, taille), BLANC).size().x;
         let taille = (190.0 * 640.0 / large(GRAND, P::EtroitGras, 190.0).max(1.0)).clamp(40.0, 190.0);
         let l = large(GRAND, P::EtroitGras, taille);
         let (a, b) = (400.0 - l / 2.0, 400.0 + l / 2.0);
@@ -86,12 +87,22 @@ impl App {
                 let trait_ = Stroke::new(2.0, JAUNE);
                 if demi > vide + 24.0 {
                     let bout = 400.0 + sens * (vide + (demi - vide) * k);
-                    t.forme(Shape::line_segment([pos2(400.0 + sens * vide, y), pos2(bout - sens * 14.0 * k, y)], trait_));
-                    t.forme(Shape::convex_polygon(vec![pos2(bout, y), pos2(bout - sens * 18.0, y - 5.5), pos2(bout - sens * 18.0, y + 5.5)], voile(JAUNE), Stroke::NONE));
+                    t.forme(Shape::line_segment(
+                        [pos2(400.0 + sens * vide, y), pos2(bout - sens * 14.0 * k, y)],
+                        trait_,
+                    ));
+                    t.forme(Shape::convex_polygon(
+                        vec![pos2(bout, y), pos2(bout - sens * 18.0, y - 5.5), pos2(bout - sens * 18.0, y + 5.5)],
+                        voile(JAUNE),
+                        Stroke::NONE,
+                    ));
                 }
                 if demi > vide {
                     let bord = 400.0 + sens * demi;
-                    t.forme(Shape::line_segment([pos2(bord, SOL + 16.0), pos2(bord, SOL + 16.0 + 72.0 * k)], Stroke::new(2.0, voile(ACIER_SOMBRE))));
+                    t.forme(Shape::line_segment(
+                        [pos2(bord, SOL + 16.0), pos2(bord, SOL + 16.0 + 72.0 * k)],
+                        Stroke::new(2.0, voile(ACIER_SOMBRE)),
+                    ));
                 }
             }
         }
@@ -116,7 +127,11 @@ fn fraise(t: &Toile, x: f32, y: f32, h: f32) {
     let mut z = corps.min.y - 60.0 + (h * 260.0) % pas;
     while z < y + 40.0 {
         let q = |dx: f32, dz: f32| pos2(x + dx, z + dz) + t.o;
-        coupe.add(Shape::convex_polygon(vec![q(-r_, 34.0), q(r_, 0.0), q(r_, 17.0), q(-r_, 51.0)], ACIER, Stroke::NONE));
+        coupe.add(Shape::convex_polygon(
+            vec![q(-r_, 34.0), q(r_, 0.0), q(r_, 17.0), q(-r_, 51.0)],
+            ACIER,
+            Stroke::NONE,
+        ));
         coupe.line_segment([q(-r_, 34.0), q(r_, 0.0)], Stroke::new(2.5, BLANC));
         z += pas;
     }
@@ -132,6 +147,9 @@ fn copeaux(t: &Toile, x: f32, h: f32, a: f32, b: f32) {
         let vx = -40.0 - 23.0 * ((n * 2.3).sin() + 1.0);
         let p = pos2(x - 18.0 + vx * vie, SOL - 8.0 - (70.0 + 12.0 * n) * vie + 150.0 * vie * vie);
         let (s, c) = (h * 9.0 + n).sin_cos();
-        t.forme(Shape::line_segment([p - vec2(c, s) * 4.5, p + vec2(c, s) * 4.5], Stroke::new(3.0, JAUNE.gamma_multiply(1.0 - vie * vie))));
+        t.forme(Shape::line_segment(
+            [p - vec2(c, s) * 4.5, p + vec2(c, s) * 4.5],
+            Stroke::new(3.0, JAUNE.gamma_multiply(1.0 - vie * vie)),
+        ));
     }
 }

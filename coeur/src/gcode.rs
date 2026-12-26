@@ -179,7 +179,11 @@ pub fn lire(texte: &str) -> Fichier {
         if let (Some(_), Some(z)) = (val('Z'), p[2]) {
             f.zmin = Some(f.zmin.map_or(z, |m: f64| m.min(z)));
         }
-        let (Some(ax), Some(ay), Some(az), Some(bx), Some(by), Some(bz)) = (avant[0], avant[1], avant[2], p[0], p[1], p[2]) else { continue };
+        let (Some(ax), Some(ay), Some(az), Some(bx), Some(by), Some(bz)) =
+            (avant[0], avant[1], avant[2], p[0], p[1], p[2])
+        else {
+            continue;
+        };
         if !bouge {
             continue;
         }
@@ -211,7 +215,11 @@ pub fn lire(texte: &str) -> Fichier {
             let mut q = a;
             for k in 1..=n {
                 let t = k as f64 / n as f64;
-                let s = if k == n { b } else { [cx + r * (a0 + tour * t).cos(), cy + r * (a0 + tour * t).sin(), az + (bz - az) * t] };
+                let s = if k == n {
+                    b
+                } else {
+                    [cx + r * (a0 + tour * t).cos(), cy + r * (a0 + tour * t).sin(), az + (bz - az) * t]
+                };
                 trait_(q, s);
                 q = s;
             }
@@ -240,7 +248,9 @@ mod essais {
     #[test]
     fn contour() {
         // les déplacements rapides ne comptent pas, les points intérieurs non plus
-        let f = lire("G90 G0 X-50 Y-50 Z5\nG0 X0 Y0\nG1 Z-1\nG1 X40\nG1 X20 Y5\nG1 X40 Y30\nG1 X0 Y30\nG1 X0 Y0\nG0 Z5\nG0 X90");
+        let f = lire(
+            "G90 G0 X-50 Y-50 Z5\nG0 X0 Y0\nG1 Z-1\nG1 X40\nG1 X20 Y5\nG1 X40 Y30\nG1 X0 Y30\nG1 X0 Y0\nG0 Z5\nG0 X90",
+        );
         assert_eq!(f.contour, [[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]]);
         // un cercle entier : son étendue vient de l'arc, pas des points écrits
         let c = lire("G90 G0 X64 Y0 Z5\nG1 Z-1\nG3 X64 Y0 I-64 J0").contour;

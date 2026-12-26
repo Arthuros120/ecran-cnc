@@ -36,7 +36,13 @@ impl App {
             t.ligne(42.0, y, GAUCHE, a, P::Etroit, 26.0, BLEU_PALE, 30.0);
             t.ligne(118.0, y, DROITE, &fr(e.wpos[i], 1), P::Etroit, 26.0, BLANC, 80.0);
         }
-        let texte = if e.fait >= 6 && e.home { "Voir et démarrer" } else if e.fait > 0 { "Continuer la préparation" } else { "Préparer l’usinage" };
+        let texte = if e.fait >= 6 && e.home {
+            "Voir et démarrer"
+        } else if e.fait > 0 {
+            "Continuer la préparation"
+        } else {
+            "Préparer l’usinage"
+        };
         if e.deplace() {
             if t.appui("Stop", r(40.0, 348.0, 368.0, 92.0)).0 {
                 self.faire(Commande::ArreterDeplacement);
@@ -72,7 +78,16 @@ impl App {
             icone(t, ic, pos2(q.center().x, y), c);
             t.ligne(q.center().x, y + 38.0, CENTRE, nom, P::Gras, 21.0, if actif { ENCRE } else { GRIS }, 156.0);
             if long {
-                t.ligne(q.center().x, y + 63.0, CENTRE, if e.home { "Maintenir" } else { "Après le Home" }, P::Moyen, 18.0, GRIS, 156.0);
+                t.ligne(
+                    q.center().x,
+                    y + 63.0,
+                    CENTRE,
+                    if e.home { "Maintenir" } else { "Après le Home" },
+                    P::Moyen,
+                    18.0,
+                    GRIS,
+                    156.0,
+                );
             }
             if oui {
                 match i {

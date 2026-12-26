@@ -21,7 +21,22 @@ impl App {
                 t.aplat(r(20.0, q.top(), 244.0, 59.0), BLEU, 10);
             }
             t.rond(46.0, q.center().y, fait, if ici { BLANC } else { TRAIT });
-            t.ligne(72.0, q.center().y, GAUCHE, nom, P::Demi, 21.0, if ici { BLANC } else if fait { ENCRE } else { GRIS }, 168.0);
+            t.ligne(
+                72.0,
+                q.center().y,
+                GAUCHE,
+                nom,
+                P::Demi,
+                21.0,
+                if ici {
+                    BLANC
+                } else if fait {
+                    ENCRE
+                } else {
+                    GRIS
+                },
+                168.0,
+            );
         }
         let q = r(260.0, 20.0, 520.0, 440.0);
         if e.fait >= 6 {
@@ -37,30 +52,64 @@ impl App {
         let (titre, clip, aide) = match e.fait {
             0 => ("Faire le Home", Clip::Home, "Dégagez la machine. Le Z monte, puis X et Y vont en butée."),
             1 => ("Brider la pièce", Clip::Piece, "Poussez la pièce contre la butée, puis serrez les brides."),
-            2 => ("Zéro X et Y", Clip::Zero, "Pièce contre la butée\u{a0}? Gardez le zéro en mémoire. Sinon, réglez un autre coin."),
-            3 => ("Monter la fraise", Clip::Fraise, "Serrez la fraise, puis amenez-la 5 à 10 mm au-dessus de la pièce."),
-            4 if e.essai_contact < 2 && e.contact => ("Tester le contact", Clip::Contact, "Contact vu\u{a0}! Écartez maintenant la cale de la fraise."),
-            4 if e.essai_contact < 2 => ("Tester le contact", Clip::Contact, "Mettez la pince sur la fraise, puis touchez la fraise avec la cale."),
+            2 => (
+                "Zéro X et Y",
+                Clip::Zero,
+                "Pièce contre la butée\u{a0}? Gardez le zéro en mémoire. Sinon, réglez un autre coin.",
+            ),
+            3 => {
+                ("Monter la fraise", Clip::Fraise, "Serrez la fraise, puis amenez-la 5 à 10 mm au-dessus de la pièce.")
+            }
+            4 if e.essai_contact < 2 && e.contact => {
+                ("Tester le contact", Clip::Contact, "Contact vu\u{a0}! Écartez maintenant la cale de la fraise.")
+            }
+            4 if e.essai_contact < 2 => (
+                "Tester le contact",
+                Clip::Contact,
+                "Mettez la pince sur la fraise, puis touchez la fraise avec la cale.",
+            ),
             4 if e.contact => ("Palper le Z", Clip::Palper, "La cale touche déjà la fraise. Écartez-les."),
             4 => ("Palper le Z", Clip::Palper, "Contact vérifié. Posez la cale sur la pièce, juste sous la fraise."),
             _ => ("Tout retirer", Clip::Retirer, "Enlevez la pince et la cale. Rien ne doit rester sur la pièce."),
         };
         t.titre(280.0, 34.0, titre, 36.0, BLANC);
         if e.arret && e.fait == 0 {
-            t.ligne(760.0, 56.0, DROITE, "La machine a été arrêtée.", P::Demi, 20.0, Color32::from_rgb(0xFF, 0xD8, 0x8A), 230.0);
+            t.ligne(
+                760.0,
+                56.0,
+                DROITE,
+                "La machine a été arrêtée.",
+                P::Demi,
+                20.0,
+                Color32::from_rgb(0xFF, 0xD8, 0x8A),
+                230.0,
+            );
         }
         let image = r(280.0, 86.0, 240.0, 232.0);
         if let Some(i) = self.scene(f, &t.ui.ctx().clone(), clip, image, e) {
-            if clip == Clip::Home { t.image(i, image) } else { t.vignette(i, image, Color32::from_rgb(0x2E, 0x68, 0xA8)) }
+            if clip == Clip::Home {
+                t.image(i, image)
+            } else {
+                t.vignette(i, image, Color32::from_rgb(0x2E, 0x68, 0xA8))
+            }
         }
         let h = t.hauteur(224.0, aide, P::Demi, 24.0, 31.0);
         t.texte(536.0, 204.0 - h / 2.0, 228.0, aide, P::Demi, 24.0, 31.0, BLANC);
 
-        let (seul, un, deux) = (r(280.0, 332.0, 480.0, 108.0), r(280.0, 332.0, 233.0, 108.0), r(527.0, 332.0, 233.0, 108.0));
+        let (seul, un, deux) =
+            (r(280.0, 332.0, 480.0, 108.0), r(280.0, 332.0, 233.0, 108.0), r(527.0, 332.0, 233.0, 108.0));
         let suivant = |app: &App| app.faire(Commande::EtapeSuivante);
         match e.fait {
             0 => {
-                if t.tenir("Lancer le Home", seul, "Lancer le Home", "Maintenir appuyé", eteint(SUR_BLEU, peut_home), TENIR, peut_home) {
+                if t.tenir(
+                    "Lancer le Home",
+                    seul,
+                    "Lancer le Home",
+                    "Maintenir appuyé",
+                    eteint(SUR_BLEU, peut_home),
+                    TENIR,
+                    peut_home,
+                ) {
                     self.faire(Commande::Home);
                 }
             }
@@ -82,7 +131,12 @@ impl App {
             }
             4 if e.essai_contact < 2 => {
                 t.aplat(seul, if e.contact { JAUNE } else { BLEU_NUIT }, 11);
-                t.libelle(seul, if e.contact { "Contact vu" } else { "En attente du contact" }, None, style(BLEU, if e.contact { ENCRE } else { BLANC }, 28.0));
+                t.libelle(
+                    seul,
+                    if e.contact { "Contact vu" } else { "En attente du contact" },
+                    None,
+                    style(BLEU, if e.contact { ENCRE } else { BLANC }, 28.0),
+                );
             }
             4 => {
                 if t.bouton("Déplacer", un, "Déplacer", CONTOUR, true) {
@@ -141,11 +195,20 @@ impl App {
             (_, true) => style(BLEU, BLANC, 26.0),
             _ => Style { taille: 26.0, ..CONTOUR },
         };
-        if t.tenir("Contour", r(280.0, 332.0, 233.0, 108.0), "Voir le contour", "Maintenir appuyé", s, TENIR, e.peut_contour()) {
+        if t.tenir(
+            "Contour",
+            r(280.0, 332.0, 233.0, 108.0),
+            "Voir le contour",
+            "Maintenir appuyé",
+            s,
+            TENIR,
+            e.peut_contour(),
+        ) {
             self.faire(Commande::Contour);
         }
         let s = if non.is_some() { style(ETEINT, GRIS, 32.0) } else { SUR_BLEU.jauge(jauge) };
-        if t.tenir("Démarrer", r(527.0, 332.0, 233.0, 108.0), "Démarrer", "Maintenir appuyé", s, TENIR, non.is_none()) {
+        if t.tenir("Démarrer", r(527.0, 332.0, 233.0, 108.0), "Démarrer", "Maintenir appuyé", s, TENIR, non.is_none())
+        {
             self.faire(Commande::Demarrer);
         }
     }
@@ -153,7 +216,15 @@ impl App {
     pub(super) fn dessiner_trajet(&mut self, t: &Toile, f: &mut Frame, e: &Etat, q: Rect, avance: f32, fraise: bool) {
         self.dessiner_contenu(t, f, &e.contenu, q, avance, fraise.then(|| e.wpos.map(|v| v as f32)));
     }
-    pub(super) fn dessiner_contenu(&mut self, t: &Toile, f: &mut Frame, c: &Arc<Fichier>, q: Rect, avance: f32, p: Option<[f32; 3]>) {
+    pub(super) fn dessiner_contenu(
+        &mut self,
+        t: &Toile,
+        f: &mut Frame,
+        c: &Arc<Fichier>,
+        q: Rect,
+        avance: f32,
+        p: Option<[f32; 3]>,
+    ) {
         let ppp = t.ui.ctx().pixels_per_point();
         let taille = [(q.width() * ppp).round() as i32, (q.height() * ppp).round() as i32];
         if let Some(i) = self.atelier.as_mut().and_then(|a| a.trajet(c, avance, p, taille, f)) {

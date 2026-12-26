@@ -5,7 +5,13 @@ use super::*;
 impl App {
     pub(super) fn vue_parametres(&mut self, t: &mut Toile, e: &Etat) {
         self.entete(t, "Paramètres");
-        if t.bouton("Quitter", r(404.0, 20.0, 236.0, 56.0), "Quitter vers le bureau", style(BLANC, ENCRE, 20.0), !e.usine()) {
+        if t.bouton(
+            "Quitter",
+            r(404.0, 20.0, 236.0, 56.0),
+            "Quitter vers le bureau",
+            style(BLANC, ENCRE, 20.0),
+            !e.usine(),
+        ) {
             if !self.confirme {
                 ecran_cnc_coeur::maj::confirmer();
             }
@@ -27,16 +33,28 @@ impl App {
         };
         let p = &mut self.p;
         let d = [2, 10, 30, 0];
-        if let Some(i) = choix(t, 88.0, "Mise en veille après", &[("2 min", p.veille == 2), ("10 min", p.veille == 10), ("30 min", p.veille == 30), ("Jamais", p.veille == 0)]) {
+        if let Some(i) = choix(
+            t,
+            88.0,
+            "Mise en veille après",
+            &[
+                ("2 min", p.veille == 2),
+                ("10 min", p.veille == 10),
+                ("30 min", p.veille == 30),
+                ("Jamais", p.veille == 0),
+            ],
+        ) {
             p.veille = d[i];
         }
-        if let Some(i) = choix(t, 146.0, "Écran de veille", &[("Machine 3D", p.veille_3d), ("Horloge", !p.veille_3d)]) {
+        if let Some(i) = choix(t, 146.0, "Écran de veille", &[("Machine 3D", p.veille_3d), ("Horloge", !p.veille_3d)])
+        {
             p.veille_3d = i == 0;
         }
         if let Some(i) = choix(t, 204.0, "Dessins 3D", &[("Animés", p.anime), ("Fixes", !p.anime)]) {
             p.anime = i == 0;
         }
-        if let Some(i) = choix(t, 262.0, "Mises à jour", &[("Automatiques", p.maj_auto), ("À la main", !p.maj_auto)]) {
+        if let Some(i) = choix(t, 262.0, "Mises à jour", &[("Automatiques", p.maj_auto), ("À la main", !p.maj_auto)])
+        {
             p.maj_auto = i == 0;
         }
         if self.p != avant {
@@ -44,7 +62,13 @@ impl App {
         }
         t.aplat(r(24.0, 384.0, 752.0, 76.0), BLANC, 11);
         t.ligne(24.0, 345.0, GAUCHE, "Limites de la CNC", P::Demi, 23.0, ENCRE, 250.0);
-        if t.bouton("Limites", r(284.0, 320.0, 492.0, 50.0), "Mesurer les courses X, Y et Z", style(BLEU, BLANC, 22.0), e.port.is_some() && !e.usine()) {
+        if t.bouton(
+            "Limites",
+            r(284.0, 320.0, 492.0, 50.0),
+            "Mesurer les courses X, Y et Z",
+            style(BLEU, BLANC, 22.0),
+            e.port.is_some() && !e.usine(),
+        ) {
             self.page = Page::Limites;
         }
         let (texte, bouton) = match self.maj.suivi() {

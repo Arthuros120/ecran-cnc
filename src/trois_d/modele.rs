@@ -88,7 +88,10 @@ mod essais {
 
     /// Bornes [bas, haut] d'un groupe sur un axe (0 = X, 1 = Y, 2 = Z).
     fn bornes(g: Groupe, axe: usize) -> [f32; 2] {
-        lire().filter(|m| m.groupe == g).flat_map(|m| m.forme.sommets.chunks(6).map(|s| s[axe]).collect::<Vec<_>>()).fold([f32::MAX, f32::MIN], |b, v| [b[0].min(v), b[1].max(v)])
+        lire()
+            .filter(|m| m.groupe == g)
+            .flat_map(|m| m.forme.sommets.chunks(6).map(|s| s[axe]).collect::<Vec<_>>())
+            .fold([f32::MAX, f32::MIN], |b, v| [b[0].min(v), b[1].max(v)])
     }
 
     #[test]
@@ -97,6 +100,10 @@ mod essais {
         let x = bornes(Groupe::X, 0);
         assert!(x[0] + COURSES[0][0] > -194.0 && x[1] + COURSES[0][1] < 194.0, "{x:?}");
         // la fraise ne traverse pas le plateau
-        assert!(bornes(Groupe::Tour, 1)[0] + COURSES[2][0] >= bornes(Groupe::Table, 1)[1], "{:?}", bornes(Groupe::Tour, 1));
+        assert!(
+            bornes(Groupe::Tour, 1)[0] + COURSES[2][0] >= bornes(Groupe::Table, 1)[1],
+            "{:?}",
+            bornes(Groupe::Tour, 1)
+        );
     }
 }
