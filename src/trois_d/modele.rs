@@ -11,6 +11,9 @@ pub const COURSES: [[f32; 2]; 3] = [[-147.5, 147.5], [-83.0, 83.0], [-10.0, 62.0
 /// Axe de la broche (Z) et dessous de l'écrou (Y), dans le modèle.
 pub const AXE: f32 = -3.0;
 pub const ECROU: f32 = 85.0;
+/// Dessus du plateau (Y), et bout de la fraise (Y) quand l'axe Z est tout en haut.
+pub const PLATEAU: f32 = 56.0;
+pub const BOUT: f32 = 128.0;
 /// Rang de la matière de la fraise.
 pub const FRAISE: usize = 10;
 
@@ -100,6 +103,7 @@ mod essais {
         let x = bornes(Groupe::X, 0);
         assert!(x[0] + COURSES[0][0] > -194.0 && x[1] + COURSES[0][1] < 194.0, "{x:?}");
         // la fraise ne traverse pas le plateau
+        assert_eq!((bornes(Groupe::Table, 1)[1], bornes(Groupe::Tour, 1)[0] + COURSES[2][1]), (PLATEAU, BOUT));
         assert!(
             bornes(Groupe::Tour, 1)[0] + COURSES[2][0] >= bornes(Groupe::Table, 1)[1],
             "{:?}",

@@ -20,6 +20,7 @@ pub mod fichiers;
 pub mod gcode;
 mod gsender;
 pub mod journal;
+pub mod jumeau;
 pub mod maj;
 pub mod reglages;
 mod reveil;
