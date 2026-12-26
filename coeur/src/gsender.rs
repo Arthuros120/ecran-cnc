@@ -3,7 +3,7 @@
 //! Il demande à gSender de l'ouvrir seulement quand on touche la CNC dans la liste, et qu'aucune n'est connectée.
 //! Il charge un fichier seulement quand on le choisit à l'écran, machine au repos, et ne le démarre jamais avec.
 
-use crate::etat::{Etat, Flux, Lecture, Machine, Palpage, CALE, DESCENTE, HORS_COURSE};
+use crate::etat::{Etat, Flux, Lecture, Machine, Palpage, HORS_COURSE};
 use crate::fichiers::Apercu;
 use crate::journal::{changements, Journal, Resume};
 use crate::reveil::Reveil;
@@ -350,8 +350,9 @@ impl Liaison {
         if e.usine() || e.trajet || !matches!(e.mach, Machine::Idle | Machine::Jog) {
             return e.dire("La machine est occupée.");
         }
+        let m = e.mesures;
         drop(e);
-        self.cmd(json!(["gcode", ligne_jog(d)]));
+        self.cmd(json!(["gcode", ligne_jog(d, m.vitesse_xy, m.vitesse_z)]));
     }
     pub fn jog_stop(&self) {
         let trajet = std::mem::take(&mut self.etat().trajet);
@@ -388,9 +389,10 @@ impl Liaison {
             return;
         }
         let z = e.mpos[2];
+        let m = e.mesures;
         let d = match e.course {
-            Some(c) if z <= 0.0 => DESCENTE.min(c + z - 0.5),
-            _ => DESCENTE,
+            Some(c) if z <= 0.0 => m.descente_palpage.min(c + z - 0.5),
+            _ => m.descente_palpage,
         };
         if d < 2.0 {
             return e.dire("La fraise est déjà trop bas : pas assez de course pour palper.");
@@ -401,11 +403,11 @@ impl Liaison {
             "gcode",
             [
                 "G21 G91",
-                format!("G38.2 Z-{d:.2} F100"),
+                format!("G38.2 Z-{d:.2} F{}", m.vitesse_palpage),
                 "G0 Z2",
-                "G38.2 Z-3 F40",
+                format!("G38.2 Z-3 F{}", m.vitesse_palpage_lente),
                 "G4 P0.15",
-                format!("G10 L20 P0 Z{CALE}"),
+                format!("G10 L20 P0 Z{}", m.cale),
                 "G0 Z10",
                 "G90"
             ]
@@ -520,7 +522,7 @@ impl Liaison {
                 }
                 while parti < points.len() && parti < fait + EN_AVANCE {
                     let [x, y] = points[parti];
-                    self.cmd_si(&e, json!(["gcode", format!("$J=G21G90X{x}Y{y}F1500")]));
+                    self.cmd_si(&e, json!(["gcode", format!("$J=G21G90X{x}Y{y}F{}", e.mesures.vitesse_trajet)]));
                     parti += 1;
                 }
             }
@@ -708,9 +710,9 @@ fn avancee(route: &[[f64; 2]], depuis: usize, p: [f64; 2]) -> usize {
     };
     (depuis..route.len().saturating_sub(1)).find(|&i| ecart(route[i], route[i + 1]) < 0.05).unwrap_or(depuis)
 }
-fn ligne_jog(d: [f64; 3]) -> String {
+fn ligne_jog(d: [f64; 3], xy: f64, z: f64) -> String {
     let axes: String = ['X', 'Y', 'Z'].iter().zip(d).filter(|x| x.1 != 0.0).map(|(a, v)| format!("{a}{v}")).collect();
-    format!("$J=G21G91{axes}F{}", if d[2] != 0.0 { 100 } else { 1000 })
+    format!("$J=G21G91{axes}F{}", if d[2] != 0.0 { z } else { xy })
 }
 /// gSender lit le nom comme du latin-1. Un guillemet ou un retour à la ligne couperait l'envoi.
 fn nom_envoye(n: &str) -> String {
@@ -763,9 +765,9 @@ mod essais {
     }
     #[test]
     fn lignes_et_envoi() {
-        assert_eq!(ligne_jog([10.0, 0.0, 0.0]), "$J=G21G91X10F1000");
-        assert_eq!(ligne_jog([-0.1, 0.1, 0.0]), "$J=G21G91X-0.1Y0.1F1000");
-        assert_eq!(ligne_jog([0.0, 0.0, -1.0]), "$J=G21G91Z-1F100");
+        assert_eq!(ligne_jog([10.0, 0.0, 0.0], 1000.0, 100.0), "$J=G21G91X10F1000");
+        assert_eq!(ligne_jog([-0.1, 0.1, 0.0], 1000.0, 100.0), "$J=G21G91X-0.1Y0.1F1000");
+        assert_eq!(ligne_jog([0.0, 0.0, -1.0], 1000.0, 100.0), "$J=G21G91Z-1F100");
         assert_eq!(nom_envoye("pièce \"1\"\n€.nc"), "pièce _1___.nc");
         let (genre, v) = corps("/dev/x", "é.nc", b"----ecran-cnc-0\nG0 X1");
         assert!(genre.ends_with("----ecran-cnc-1"));

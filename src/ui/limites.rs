@@ -44,12 +44,13 @@ impl App {
                 }
             }
         }
+        let marge = fr(e.mesures.marge_limites, 1).trim_end_matches(",0").to_string();
         let aide = if !e.home {
-            "Faites d’abord le Home."
+            "Faites d’abord le Home.".to_string()
         } else {
-            "La limite dit jusqu’où l’axe peut aller. L’écran mène l’axe au bout, mesure, puis garde 2 mm de marge. Rien n’est enregistré sans votre accord."
+            format!("La limite dit jusqu’où l’axe peut aller. L’écran mène l’axe au bout, mesure, puis garde {marge} mm de marge. Rien n’est enregistré sans votre accord.")
         };
-        t.texte(24.0, 362.0, 560.0, aide, P::Demi, 21.0, 28.0, ENCRE);
+        t.texte(24.0, 362.0, 560.0, &aide, P::Demi, 21.0, 28.0, ENCRE);
         if !e.home
             && t.bouton("Préparer", r(600.0, 366.0, 176.0, 84.0), "Faire le Home", style(BLEU, BLANC, 22.0), true)
         {
