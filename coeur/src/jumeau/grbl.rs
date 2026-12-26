@@ -35,7 +35,7 @@ pub struct Entrees {
     pub palpeur: bool,
 }
 
-/// Réglages relevés sur la machine de Pascal le 25/12/2026 (`$132` corrigé à 73 le même jour).
+/// Réglages relevés sur la vraie machine le 25/12/2026 (`$132` corrigé à 73 le même jour).
 pub fn reglages_usine() -> BTreeMap<u32, f64> {
     [
         (0, 10.0),

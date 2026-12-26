@@ -52,7 +52,7 @@ impl Fenetre {
         s.spacing.item_spacing = vec2(8.0, 7.0);
         s.spacing.button_padding = vec2(10.0, 6.0);
         s.spacing.icon_width = 20.0;
-        for (_, p) in s.text_styles.iter_mut() {
+        for p in s.text_styles.values_mut() {
             p.size = 16.0;
         }
         let dt = std::mem::replace(&mut self.image, Instant::now()).elapsed().as_secs_f32().min(0.1);

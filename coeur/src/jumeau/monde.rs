@@ -21,7 +21,7 @@ pub struct Axe {
     pub capteur_bas: f64,
     pub capteur_haut: f64,
 }
-/// Mesures de la LUNYEE 3018 Pro Ultra de Pascal : courses relevées le 05/12 et le 25/12/2026.
+/// Mesures de la LUNYEE 3018 Pro Ultra : courses relevées le 05/12 et le 25/12/2026.
 /// Le capteur de Home est à 2 mm du zéro (`$27`), l'autre à 2 mm au-delà de la course réglée.
 pub const AXES: [Axe; 3] = [
     Axe { butees: [-3.5, 298.5], capteur_bas: -2.0, capteur_haut: 297.0 },

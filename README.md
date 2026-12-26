@@ -25,9 +25,17 @@ Les boutons qui font bouger la machine se maintiennent 0,8 s. L'arrêt d'urgence
 
 ## Essayer sans machine
 
+Deux façons, sur n'importe quel ordinateur (Linux, macOS) avec [Rust](https://rustup.rs) :
+
 ```
-cargo run --release -- --demo
+cargo run --release -- --jumeau    # le jumeau numérique : une fausse CNC complète, en 3D
+cargo run --release -- --demo      # une démonstration plus simple, sur l'écran seul
 ```
+
+Le **jumeau numérique** ouvre l'écran et, à côté, une fausse machine qui réagit comme la vraie : carte GRBL simulée,
+capteurs, cale et pince de palpage, pièce de bois qui se creuse, arrêt d'urgence, câble USB. Il ne peut pas
+atteindre une vraie CNC (ni réseau ni port série) et garde ses données à part, dans `~/jumeau-cnc`.
+Voir [docs/JUMEAU.md](docs/JUMEAU.md).
 
 ## Installer sur le Pi
 
@@ -58,6 +66,7 @@ L'interface lit une copie de l'état (`Coeur::etat`), demande par `Coeur::execut
 | Dossier | Rôle |
 | --- | --- |
 | `coeur/` | le cœur : état, liaison avec gSender, règles de sécurité, G-code, mises à jour. Aucune bibliothèque graphique |
+| `coeur/src/jumeau/` | le jumeau numérique : fausse carte GRBL, monde physique, faux gSender |
 | `coeur/tests/commandes.rs` | essais des règles de sécurité, sans écran ni machine |
 | `src/ui/` | l'interface ; `src/ui/vues/` a un fichier par écran |
 | `src/trois_d/` | formes, scènes et rendu 3D |
@@ -65,7 +74,7 @@ L'interface lit une copie de l'état (`Coeur::etat`), demande par `Coeur::execut
 | `outils/cuire_modele.py` | fabrique `src/trois_d/cnc.bin`, le modèle 3D de la machine, depuis l’export de la CAO |
 | `installation/` | installation sur le Pi, lancement et retour à la version précédente |
 
-À lire : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SECURITE.md](docs/SECURITE.md), [CHANGELOG.md](CHANGELOG.md).
+À lire : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SECURITE.md](docs/SECURITE.md), [docs/JUMEAU.md](docs/JUMEAU.md), [CHANGELOG.md](CHANGELOG.md).
 
 Avant de pousser, ce que GitHub vérifie à chaque pull request :
 
