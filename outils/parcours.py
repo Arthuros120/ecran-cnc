@@ -162,25 +162,43 @@ def parcours(e):
     e.toucher("Reprendre", 1000)
     e.voir(titre="Usinage en cours", bouton="Pause")
     e.toucher("Arrêter", 1000)
-    # après un arrêt, tout est à refaire depuis le Home
+    # après un arrêt au repos, le Home, la pièce et le zéro sont gardés ; le palpage est proposé
     e.voir(titre="Accueil", bouton="Préparer", delai=30)
-    e.voir(bouton="Fraise en haut", actif=False)
+    e.voir(bouton="Fraise en haut")
 
-    # --- usinage jusqu'au bout ---
+    # --- changer de fichier pendant la préparation, puis refaire le palpage ---
     e.toucher("Préparer")
-    e.toucher("Lancer le Home", 1000)
-    e.voir(titre="Brider la pièce", bouton="C’est fait", delai=40)
-    e.toucher("C’est fait")
-    e.toucher("Garder")
+    e.voir(titre="Même fraise\u00a0?", bouton="Garder le palpage")
+    e.toucher("Fichier")
+    e.voir(titre="Choisir un fichier", bouton="Fichier 1")
+    e.toucher("Fichier 1")
+    e.voir(bouton="Charger")
+    e.toucher("Charger")
+    e.voir(titre="Même fraise\u00a0?", bouton="Refaire le palpage")
+    e.toucher("Refaire le palpage")
     e.voir(titre="Monter la fraise")
     e.toucher("C’est fait")
     e.voir(titre="Palper le Z", bouton="Palper", delai=30)
     e.toucher("Palper", 1000)
     e.voir(titre="Tout retirer", bouton="C’est fait", delai=40)
     e.toucher("C’est fait")
+    e.voir(titre="Tout est prêt", bouton="Fichier")
+
+    # --- usinage jusqu'au bout ---
     e.toucher("Démarrer", 1000)
     e.voir(titre="Usinage en cours")
     e.voir(titre="Pièce terminée", bouton="Menu", delai=90)
+    e.toucher("Menu")
+    e.voir(titre="Accueil", bouton="Fraise en haut")
+
+    # --- pièce suivante : même fraise, le palpage est gardé ---
+    e.toucher("Préparer")
+    e.voir(titre="Brider la pièce", bouton="C’est fait")
+    e.toucher("C’est fait")
+    e.toucher("Garder")
+    e.voir(titre="Même fraise\u00a0?", bouton="Garder le palpage")
+    e.toucher("Garder le palpage")
+    e.voir(titre="Tout est prêt", bouton="Démarrer")
     e.toucher("Menu")
     e.voir(titre="Accueil", bouton="Fraise en haut")
 
@@ -192,11 +210,13 @@ def parcours(e):
     e.voir(bouton="Stop")
     e.voir(sans="Stop", bouton="Aller au zéro", delai=40)
 
-    # --- choisir un fichier : l'aperçu suit le fichier touché ---
+    # --- choisir un fichier : l'aperçu suit le fichier touché ; celui déjà chargé ne se recharge pas ---
     e.toucher("Fichiers")
     e.voir(titre="Choisir un fichier", bouton="Fichier 2")
-    e.toucher("Fichier 1")
+    e.toucher("Fichier 2")
     e.voir(bouton="Charger")
+    e.toucher("Fichier 1")
+    e.voir(bouton="Charger", actif=False)
     e.toucher("Fichier 2")
     e.voir(bouton="Charger")
     e.toucher("Charger")

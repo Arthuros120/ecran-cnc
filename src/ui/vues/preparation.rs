@@ -57,6 +57,11 @@ impl App {
                 Clip::Zero,
                 "Pièce contre la butée\u{a0}? Gardez le zéro en mémoire. Sinon, réglez un autre coin.",
             ),
+            3 if e.palpe => (
+                "Même fraise\u{a0}?",
+                Clip::Fraise,
+                "Même fraise, même épaisseur de pièce\u{a0}? Le palpage d’avant reste bon. Sinon, refaites-le.",
+            ),
             3 => {
                 ("Monter la fraise", Clip::Fraise, "Serrez la fraise, puis amenez-la 5 à 10 mm au-dessus de la pièce.")
             }
@@ -73,17 +78,16 @@ impl App {
             _ => ("Tout retirer", Clip::Retirer, "Enlevez la pince et la cale. Rien ne doit rester sur la pièce."),
         };
         t.titre(280.0, 34.0, titre, 36.0, BLANC);
-        if e.arret && e.fait == 0 {
-            t.ligne(
-                760.0,
-                56.0,
-                DROITE,
-                "La machine a été arrêtée.",
-                P::Demi,
-                20.0,
-                Color32::from_rgb(0xFF, 0xD8, 0x8A),
-                230.0,
-            );
+        if e.arret {
+            let quoi = if e.fait == 0 {
+                "La machine a été arrêtée."
+            } else {
+                "Usinage arrêté. Le Home et le zéro sont gardés."
+            };
+            t.ligne(280.0, 77.0, GAUCHE, quoi, P::Demi, 18.0, Color32::from_rgb(0xFF, 0xD8, 0x8A), 350.0);
+        }
+        if e.fait > 0 {
+            self.bouton_fichier(t, e, CONTOUR);
         }
         let image = r(280.0, 86.0, 240.0, 232.0);
         if let Some(i) = self.scene(f, &t.ui.ctx().clone(), clip, image, e) {
@@ -119,6 +123,14 @@ impl App {
                 }
                 if t.bouton("Garder", deux, "Garder", SUR_BLEU, true) {
                     suivant(self);
+                }
+            }
+            3 if e.palpe => {
+                if t.bouton("Refaire le palpage", un, "Refaire", CONTOUR, true) {
+                    self.faire(Commande::RefairePalpage);
+                }
+                if t.bouton("Garder le palpage", deux, "Garder", eteint(SUR_BLEU, libre), libre) {
+                    self.faire(Commande::GarderPalpage);
                 }
             }
             3 => {
@@ -162,6 +174,9 @@ impl App {
         let bouge = e.deplace();
         let contour = e.trajet && e.contour;
         t.titre(280.0, 34.0, if contour { "Contour en cours" } else { non.unwrap_or("Tout est prêt") }, 36.0, encre);
+        if !bouge {
+            self.bouton_fichier(t, e, if non.is_some() { style(BLEU, BLANC, 20.0) } else { CONTOUR });
+        }
         let doux = if non.is_some() { GRIS } else { Color32::from_rgb(0xB5, 0xDD, 0xD2) };
         let mut lignes = vec![];
         if let Some(n) = &e.fichier {
@@ -210,6 +225,14 @@ impl App {
         if t.tenir("Démarrer", r(527.0, 332.0, 233.0, 108.0), "Démarrer", "Maintenir appuyé", s, TENIR, non.is_none())
         {
             self.faire(Commande::Demarrer);
+        }
+    }
+
+    /// Charger un fichier, ou en changer, sans quitter la préparation.
+    fn bouton_fichier(&mut self, t: &mut Toile, e: &Etat, s: Style) {
+        let s = Style { taille: 20.0, ..s };
+        if t.bouton("Fichier", r(636.0, 26.0, 124.0, 46.0), "Fichier", eteint(s, e.libre()), e.libre()) {
+            self.aller(Page::Fichiers);
         }
     }
 

@@ -201,7 +201,7 @@ fn arreter_freine_avant_de_couper() {
     }
     // un usinage arrêté en route : tout est à refaire depuis le Home
     let e = coeur.etat();
-    assert!(!e.stop_en_cours && e.arret && !e.home && e.fait == 0);
+    assert!(!e.stop_en_cours && e.arret && e.home && e.fait == 3);
 }
 
 #[test]

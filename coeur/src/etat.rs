@@ -130,6 +130,9 @@ pub struct Etat {
     pub palpage: Option<Palpage>,
     /// 0 : rien vu, 1 : contact fermé, 2 : contact fermé puis ouvert.
     pub essai_contact: u8,
+    /// Un palpage réussi depuis le dernier Home, sans alarme depuis : le zéro Z peut être gardé si la fraise
+    /// et l'épaisseur de la pièce n'ont pas changé. C'est à la personne de le dire.
+    pub palpe: bool,
     pub stop_en_cours: bool,
     /// Un trajet lancé ici est en cours : « en haut », « au zéro » ou le contour.
     pub trajet: bool,
@@ -249,6 +252,17 @@ impl Etat {
             self.fait += 1;
             self.essai_contact = 0;
         }
+    }
+    /// « Garder le palpage » : même fraise, même épaisseur. Seulement s'il y en a un de bon, Home fait, machine au repos.
+    pub fn garder_palpage(&mut self) {
+        if self.fait == 3 && self.palpe && self.home && self.libre() {
+            self.fait = 6;
+            self.essai_contact = 0;
+        }
+    }
+    /// « Refaire le palpage » : la fraise ou la pièce a changé.
+    pub fn refaire_palpage(&mut self) {
+        self.palpe = false;
     }
     /// Après une pièce terminée : le Home reste bon, le reste de la préparation est à refaire.
     pub fn piece_suivante(&mut self) {
@@ -427,6 +441,7 @@ impl Etat {
         if self.mach == Machine::Home && avant != Machine::Home {
             self.home_en_cours = Some(Instant::now());
             self.home = false;
+            self.palpe = false;
             self.fait = 0;
             self.arret = false;
             self.fini = None;
@@ -434,6 +449,7 @@ impl Etat {
         if self.mach == Machine::Alarm {
             self.alarme = texte(&st["alarmCode"]).or(Some("?".into()));
             self.home = false;
+            self.palpe = false;
             self.fait = 0;
             self.home_en_cours = None;
             self.palpage = None;
@@ -461,6 +477,7 @@ impl Etat {
             self.palpage = None;
             self.essai_contact = 0;
             if self.home {
+                self.palpe = true;
                 self.fait = self.fait.max(5);
             }
         } else if vu.elapsed() > Duration::from_secs(5) {
@@ -482,9 +499,10 @@ impl Etat {
             if j.fin > 0.0 && j.total > 0.0 && j.recu >= j.total {
                 self.fini = Some((j.nom.clone(), j.fin - j.debut));
             } else {
+                // Arrêté au repos, la carte garde sa position : le Home, la pièce et le zéro restent bons.
+                // (Arrêtée en plein mouvement, elle passe en alarme, et l'alarme efface tout.)
                 self.arret = true;
-                self.home = false;
-                self.fait = 0;
+                self.fait = if self.home { self.fait.min(3) } else { 0 };
             }
         }
         if w == Flux::Running {
@@ -609,7 +627,38 @@ mod essais {
         e.evenement("sender:status", &[json!({"name":"a.nc","total":10,"received":4,"finishTime":0})]);
         assert_eq!(e.pourcent(), 40);
         e.evenement("workflow:state", &[json!("idle")]);
-        assert!(e.arret && !e.home && e.fini.is_none());
+        // arrêté au repos : le Home, la pièce et le zéro restent bons ; la fraise et le palpage sont redemandés
+        assert!(e.arret && e.home && e.fait == 3 && e.fini.is_none());
+    }
+    #[test]
+    fn palpage_garde_ou_refait() {
+        // sans palpage réussi, rien à garder
+        let mut e = pret();
+        e.fait = 3;
+        e.garder_palpage();
+        assert_eq!(e.fait, 3);
+        // avec : la préparation est finie d'un coup, seulement à l'étape de la fraise et machine au repos
+        e.palpe = true;
+        etat(&mut e, "Jog", 0.0, -60.0);
+        e.garder_palpage();
+        assert_eq!(e.fait, 3);
+        etat(&mut e, "Idle", 0.0, -60.0);
+        e.garder_palpage();
+        assert_eq!(e.fait, 6);
+        // un autre fichier : la question est reposée, le palpage n'est pas perdu
+        e.evenement("file:load", &[json!("G90\nG0 Z5\nG1 Z-1"), json!(3), json!("c.nc")]);
+        assert!(e.fait == 3 && e.palpe);
+        // « Refaire » l'oublie
+        e.refaire_palpage();
+        e.garder_palpage();
+        assert!(e.fait == 3 && !e.palpe);
+        // une alarme ou un nouveau Home l'effacent
+        e.palpe = true;
+        etat(&mut e, "Alarm", 0.0, -60.0);
+        assert!(!e.palpe);
+        e.palpe = true;
+        etat(&mut e, "Home", 0.0, -60.0);
+        assert!(!e.palpe);
         let mut e = pret();
         e.evenement("workflow:state", &[json!("running")]);
         e.evenement(

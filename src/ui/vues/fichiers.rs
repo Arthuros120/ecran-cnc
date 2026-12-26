@@ -71,7 +71,8 @@ impl App {
         };
         if t.bouton("Charger", r(416.0, 354.0, 340.0, 84.0), texte, eteint(style(BLANC, ENCRE, 30.0), ok), ok) {
             self.faire(Commande::Charger(a));
-            self.page = Page::Accueil;
+            // choisi pendant la préparation : on y retourne
+            self.page = if self.retour == Page::Preparer { Page::Preparer } else { Page::Accueil };
         }
     }
 }
