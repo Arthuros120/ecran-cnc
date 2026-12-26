@@ -8,11 +8,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Épaisseur de la cale, en mm.
-pub const CALE: f64 = 1.6;
-/// Descente maximale du palpage, en mm.
-pub const DESCENTE: f64 = 15.0;
-
 pub const HORS_COURSE: &str = "Ça sort de la course de la machine. Décalez la pièce, puis refaites le zéro.";
 
 pub type Reglages = BTreeMap<u32, String>;
@@ -141,6 +136,8 @@ pub struct Etat {
     /// Capteurs de fin de course enfoncés, X, Y et Z.
     pub capteurs: [bool; 3],
     pub reglages: Option<Reglages>,
+    /// Cale, vitesses, marge : ce qui dépend de la machine, lu dans `parametres.json`.
+    pub mesures: crate::reglages::Mesures,
     pub avis: Option<(String, Instant)>,
 }
 
@@ -232,6 +229,7 @@ impl Etat {
             connexion: self.connexion.take(),
             contenu: self.contenu.clone(),
             avis: self.avis.take(),
+            mesures: self.mesures,
             ..Etat::nouveau()
         };
     }
@@ -473,7 +471,8 @@ impl Etat {
         let Some(Palpage { prb: Some(prb), vu: Some(vu), .. }) = self.palpage else { return };
         let (true, Some(wco)) = (self.mach == Machine::Idle, self.wco) else { return };
         let cale = prb - wco[2];
-        if (cale - CALE).abs() < 0.15 && vu.elapsed() > Duration::from_millis(600) {
+        let voulue = self.mesures.cale;
+        if (cale - voulue).abs() < 0.15 && vu.elapsed() > Duration::from_millis(600) {
             self.palpage = None;
             self.essai_contact = 0;
             if self.home {
@@ -487,7 +486,7 @@ impl Etat {
             self.dire(format!(
                 "Zéro Z faux : cale comptée à {} mm au lieu de {}. Palpez depuis cet écran.",
                 fr(cale, 1),
-                fr(CALE, 1)
+                fr(voulue, 1)
             ));
         }
     }

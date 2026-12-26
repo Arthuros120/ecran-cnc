@@ -3,7 +3,7 @@ members = ["coeur"]
 
 [workspace.package]
 # Le numéro de version, pour le cœur comme pour l'écran : le seul endroit à changer.
-version = "2.5.0"
+version = "2.6.0"
 edition = "2021"
 
 [package]

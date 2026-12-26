@@ -4,6 +4,7 @@ mod base;
 pub mod bouton;
 mod enseigne;
 mod essai;
+pub mod icone;
 mod jumeau;
 mod limites;
 mod vues;
@@ -85,6 +86,9 @@ impl App {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         essai::demarrer(ctx);
         let p = Parametres::lire();
+        if let Some(d) = &p.depot {
+            ecran_cnc_coeur::maj::choisir_depot(d.clone());
+        }
         let reveil = {
             let ctx = ctx.clone();
             Reveil::new(
@@ -102,6 +106,11 @@ impl App {
             None if demo => Coeur::demo(reveil.clone()),
             None => Coeur::ouvrir(p.gsender.clone(), reveil.clone()),
         };
+        // le jumeau imite une machine précise, avec sa cale de 1,6 mm : il garde les valeurs par défaut
+        if jumeau.is_none() {
+            coeur.regler(p.machine);
+        }
+        let enseigne = enseigne::Enseigne::neuve(p.enseigne.clone());
         App {
             coeur,
             // sa propre copie de la 3D : les deux fenêtres ne montrent pas la même scène
@@ -129,7 +138,7 @@ impl App {
             confirme: false,
             kiosque,
             avant_usinage: false,
-            enseigne: enseigne::Enseigne::neuve(),
+            enseigne,
         }
     }
 

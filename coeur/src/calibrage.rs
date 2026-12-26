@@ -92,8 +92,8 @@ fn point_de_contact(lu: f64, avant: f64, but: f64) -> f64 {
         avant
     }
 }
-fn limite(mesure: f64) -> f64 {
-    ((mesure - MARGE) * 2.0).floor() / 2.0
+fn limite(mesure: f64, marge: f64) -> f64 {
+    ((mesure - marge) * 2.0).floor() / 2.0
 }
 
 fn fichier() -> PathBuf {
@@ -371,8 +371,9 @@ impl Liaison {
         self.remettre()?;
         {
             let mut e = self.etat();
+            let marge = e.mesures.marge_limites;
             let Some(k) = e.calibrage.as_mut() else { return Err(ARRETEE) };
-            (k.mesure, k.nouveau, k.verifie) = (bout, limite(bout), false);
+            (k.mesure, k.nouveau, k.verifie) = (bout, limite(bout, marge), false);
             e.home = false;
         }
         self.cmd(json!(["homing"]));
@@ -446,8 +447,8 @@ mod essais {
     use super::*;
     #[test]
     fn calculs() {
-        assert_eq!(limite(76.0), 74.0);
-        assert_eq!(limite(74.3), 72.0);
+        assert_eq!(limite(76.0, MARGE), 74.0);
+        assert_eq!(limite(74.3, MARGE), 72.0);
         assert_eq!(point_de_contact(75.4, 75.0, 76.0), 75.4);
         // réponse absurde après la remise à zéro : on garde le côté sûr
         assert_eq!(point_de_contact(0.0, 75.0, 76.0), 75.0);

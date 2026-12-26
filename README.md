@@ -51,16 +51,22 @@ Voir [docs/JUMEAU.md](docs/JUMEAU.md).
 
 ## Installer sur le Pi
 
-Télécharger `ecran-cnc-linux-aarch64` et `installation.tar.gz` depuis « Releases », puis, CNC au repos :
+Dans un terminal du bureau du Pi, CNC au repos :
 
 ```
-tar xzf installation.tar.gz
-sh installation/installer.sh ecran-cnc-linux-aarch64 DSI-1
+curl -fsSL https://github.com/Arthuros120/ecran-cnc/releases/latest/download/installation.tar.gz | tar xz
+sh installation/installer.sh
 ```
 
-`desinstaller.sh` remet l'écran précédent. Réglages facultatifs dans `~/.config/ecran-cnc/parametres.json` :
-`gsender` (« hôte:port », trouvé tout seul sinon), `camera` (adresse de sa page), `contact` (qui appeler)
-et `dossiers` (liste des dossiers où chercher les G-code, à la place du dossier personnel).
+Ce qu'il faut avant (Raspberry Pi OS, gSender, capteurs de fin de course, palpeur), ce que l'installation change
+et comment l'enlever : [docs/INSTALLATION.md](docs/INSTALLATION.md).
+
+## Réglages
+
+Sans réglage, l'écran marche comme sur la machine pour laquelle il a été fait. Le reste se change dans
+`~/.config/ecran-cnc/parametres.json` : adresse de gSender, dossiers des G-code, caméra, contact, écran de démarrage,
+et sous `machine` l'épaisseur de la cale, les vitesses et la marge des limites.
+La liste complète, avec les valeurs par défaut : [docs/REGLAGES.md](docs/REGLAGES.md).
 
 ## Publier une version
 

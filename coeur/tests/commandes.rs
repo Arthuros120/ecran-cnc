@@ -156,6 +156,17 @@ fn palper_demande_un_contact_essaye() {
     // jamais plus bas que la course : il reste 52 mm sous la fraise, la descente est de 15 mm au plus
     assert_eq!(lignes[1], "G38.2 Z-15.00 F100");
     assert!(lignes.contains(&"G10 L20 P0 Z1.6"));
+    assert_eq!(lignes[3], "G38.2 Z-3 F40");
+    // une autre cale et d'autres vitesses, réglées dans parametres.json
+    let (coeur, prise) = prete();
+    coeur.regler(ecran_cnc_coeur::reglages::Mesures::lire(
+        &json!({"cale": 15, "descente_palpage": 25, "vitesse_palpage": 80, "vitesse_palpage_lente": 20}),
+    ));
+    (prise.etat().fait, prise.etat().essai_contact) = (4, 2);
+    coeur.executer(Commande::Palper);
+    let c = commande(&prise, 500).unwrap();
+    let lignes: Vec<&str> = c[1].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!((lignes[1], lignes[3], lignes[5]), ("G38.2 Z-25.00 F80", "G38.2 Z-3 F20", "G10 L20 P0 Z15"));
     // tout en bas, plus assez de course : refusé
     let (coeur, prise) = prete();
     (prise.etat().fait, prise.etat().essai_contact) = (4, 2);
