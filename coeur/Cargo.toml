@@ -3,6 +3,7 @@ name = "ecran-cnc-coeur"
 version.workspace = true
 edition.workspace = true
 description = "Cœur de l'écran de la CNC : état de la machine, commandes, liaison avec gSender. Sans interface graphique."
+license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]

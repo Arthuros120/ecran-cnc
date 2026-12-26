@@ -1,0 +1,35 @@
+name: Quelque chose ne va pas
+description: L'écran se trompe, se bloque ou s'arrête.
+body:
+  - type: markdown
+    attributes:
+      value: Si la machine a fait un mouvement dangereux, arrêtez de vous en servir avec l'écran jusqu'à la réponse.
+  - type: textarea
+    id: fait
+    attributes:
+      label: Ce que vous avez fait
+      placeholder: Les boutons touchés, dans l'ordre
+    validations: { required: true }
+  - type: textarea
+    id: vu
+    attributes:
+      label: Ce qui s'est passé, et ce que vous attendiez
+      description: Une photo de l'écran aide beaucoup.
+    validations: { required: true }
+  - type: dropdown
+    id: ou
+    attributes:
+      label: Où
+      options: [Sur une vraie CNC, Avec la fausse CNC (--jumeau), En démonstration (--demo), Pendant l'installation, Sur le site]
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Versions et machine
+      placeholder: Écran 2.6.0, gSender 1.6.6, modèle de la CNC
+  - type: textarea
+    id: journal
+    attributes:
+      label: Journal de bord
+      description: Paramètres > Journal de bord > Lire sur téléphone. Relisez-le avant de le coller, il contient des noms de fichiers.
+      render: text

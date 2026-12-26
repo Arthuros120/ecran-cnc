@@ -11,6 +11,7 @@ name = "ecran-cnc"
 version.workspace = true
 edition.workspace = true
 description = "Écran tactile de la CNC, à côté de gSender"
+license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]

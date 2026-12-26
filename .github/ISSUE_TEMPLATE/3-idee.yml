@@ -1,0 +1,20 @@
+name: Une idée
+description: Un besoin que l'écran ne couvre pas.
+body:
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Le besoin
+      description: Dans quelle situation, devant la machine, l'écran vous manque-t-il ?
+    validations: { required: true }
+  - type: textarea
+    id: idee
+    attributes:
+      label: Votre idée
+  - type: checkboxes
+    id: aide
+    attributes:
+      label: Et vous
+      options:
+        - label: Je peux l'essayer sur ma machine
+        - label: Je veux bien écrire le code

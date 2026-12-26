@@ -1,6 +1,17 @@
-# Écran de la CNC
+<img src="site/identite/logo.svg" alt="" width="96" align="right">
 
-Un écran tactile de 800 x 480 posé à côté de [gSender](https://github.com/Sienci-Labs/gsender), pour une petite CNC GRBL.
+# Écran CNC
+
+Un second écran pour [gSender](https://github.com/Sienci-Labs/gsender) : un écran tactile de 800 x 480 posé à côté, pour une petite CNC GRBL.
+
+**[Le site et les guides](https://arthuros120.github.io/ecran-cnc/)** : comment ça marche, préparer le Raspberry Pi, installer gSender puis l'écran, usiner une pièce.
+
+> **C'est un prototype.** Il n'a servi que sur une seule vraie machine, une LUNYEE 3018 Pro Ultra, et ses dernières versions
+> n'ont été essayées qu'en simulation. Fourni sans garantie : gardez la main sur l'arrêt d'urgence.
+> Le détail est dans [Sécurité et limites](https://arthuros120.github.io/ecran-cnc/securite.html).
+
+![L'accueil de l'écran : la machine en 3D, sa position et un gros bouton « Préparer l'usinage ».](site/images/seance/accueil.webp)
+
 Écrit en Rust avec [egui](https://github.com/emilk/egui), pour un Raspberry Pi 4.
 
 gSender garde toujours la main. Cet écran se branche à côté, comme un client de plus : il ne ferme jamais
@@ -89,4 +100,15 @@ cargo build --features essai && python3 outils/parcours.py target/debug/ecran-cn
 La dernière ligne demande un écran (ou `xvfb-run`). L'option `essai` ajoute le pilotage par l'entrée standard
 (`liste`, `tap <bouton>`, `tenir <bouton> <ms>`) ; elle n'est pas dans le programme publié.
 
-Police Barlow : licence OFL, voir `polices/OFL.txt`.
+Le dossier `site/` contient le site public ; voir [CONTRIBUTING.md](CONTRIBUTING.md#modifier-ce-site).
+
+## Contribuer
+
+Raconter un essai sur votre machine aide déjà : [ouvrir un sujet](https://github.com/Arthuros120/ecran-cnc/issues/new/choose).
+Pour un changement, lire [CONTRIBUTING.md](CONTRIBUTING.md). Arthur valide et fusionne seul, pour l'instant.
+
+## Licence
+
+[GPL-3.0 ou ultérieure](LICENSE), © 2026 Arthur Hamelin et les contributeurs. Police Barlow : licence OFL, voir `polices/OFL.txt`.
+
+gSender est un logiciel de Sienci Labs, publié séparément sous GPL-3.0. Ce projet en est indépendant : Sienci Labs ne l'a ni fait, ni vérifié.

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{titre}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{adresse}}{{page}}">
+<meta property="og:title" content="{{titre}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:image" content="{{adresse}}identite/partage.png">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#FFB81C">
+<link rel="icon" href="identite/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="{{classe}}">
+<a class="saut" href="#contenu">Aller au contenu</a>
+<p class="proto"><strong>Prototype.</strong> <span>Essayé sur une seule vraie machine. Gardez la main sur l’arrêt d’urgence. <a href="securite.html">Ce qui est essayé, ce qui ne l’est pas</a></span></p>
+<header class="tete">
+<a class="marque" href="index.html"><img src="identite/logo.svg" alt="" width="44" height="44"><span>Écran CNC</span></a>
+<nav aria-label="Principal">
+<a href="comment-ca-marche.html">Guides</a>
+<a href="essayer.html">Essayer</a>
+<a href="contribuer.html">Contribuer</a>
+<a href="{{depot}}">GitHub</a>
+</nav>
+</header>
+{{contenu}}
+<footer class="pied">
+<div>
+<p>Écran CNC {{version}}, un projet de <a href="https://arthurhamelin.fr">Hamelin Engineering</a>. Code sous licence <a href="{{depot}}/blob/main/LICENSE">GPL-3.0 ou ultérieure</a>.</p>
+<p>gSender est un logiciel de <a href="https://sienci.com/gsender/">Sienci Labs</a>. Ce projet est indépendant&nbsp;: Sienci Labs ne l’a ni fait, ni vérifié.</p>
+</div>
+</footer>
+</body>
+</html>
